@@ -14,6 +14,7 @@ import (
 	"flag"
 	"fmt"
 	"image/png"
+	"io"
 	"log"
 	"os"
 	"path/filepath"
@@ -34,15 +35,23 @@ type res struct {
 func main() {
 	dir := flag.String("dir", "cmd/termiyou-desktop", "package directory")
 	flag.Parse()
-	src := filepath.Join(*dir, "winres")
+	if err := run(*dir, os.Stdout); err != nil {
+		log.Fatal(err)
+	}
+}
+
+// run generates the .syso files for the package directory dir, reporting each
+// written file on stdout.
+func run(dir string, stdout io.Writer) error {
+	src := filepath.Join(dir, "winres")
 
 	pngs, err := filepath.Glob(filepath.Join(src, "icon-*.png"))
 	if err != nil || len(pngs) == 0 {
-		log.Fatalf("no icon-*.png in %s", src)
+		return fmt.Errorf("no icon-*.png in %s", src)
 	}
 	manifest, err := os.ReadFile(filepath.Join(src, "app.manifest"))
 	if err != nil {
-		log.Fatal(err)
+		return err
 	}
 
 	type icon struct {
@@ -53,11 +62,11 @@ func main() {
 	for _, p := range pngs {
 		b, err := os.ReadFile(p)
 		if err != nil {
-			log.Fatal(err)
+			return err
 		}
 		cfg, err := png.DecodeConfig(bytes.NewReader(b))
 		if err != nil {
-			log.Fatalf("%s: %v", p, err)
+			return fmt.Errorf("%s: %v", p, err)
 		}
 		icons = append(icons, icon{cfg.Width, cfg.Height, b})
 	}
@@ -89,12 +98,13 @@ func main() {
 		"amd64": {0x8664, 3}, // IMAGE_REL_AMD64_ADDR32NB
 		"arm64": {0xAA64, 2}, // IMAGE_REL_ARM64_ADDR32NB
 	} {
-		out := filepath.Join(*dir, fmt.Sprintf("rsrc_windows_%s.syso", goarch))
+		out := filepath.Join(dir, fmt.Sprintf("rsrc_windows_%s.syso", goarch))
 		if err := os.WriteFile(out, coff(rs, machine.m, machine.reloc), 0o644); err != nil {
-			log.Fatal(err)
+			return err
 		}
-		fmt.Println("wrote", out)
+		fmt.Fprintln(stdout, "wrote", out)
 	}
+	return nil
 }
 
 // coff builds a COFF object with one .rsrc section holding the resource tree

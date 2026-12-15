@@ -7,7 +7,10 @@ package main
 
 import (
 	"embed"
+	"errors"
 	"flag"
+	"fmt"
+	"io"
 	"io/fs"
 	"log"
 	"net"
@@ -28,16 +31,59 @@ var webFS embed.FS
 // version is set at release time with -ldflags "-X main.version=v1.2.3".
 var version = "dev"
 
+// main loads the optional env file, builds the server with setup and serves it.
+// Exit codes match the flag package's ExitOnError behaviour (0 for -h, 2 for a
+// bad flag) and log.Fatal (1) for configuration errors.
 func main() {
 	loadEnvFile()
-
-	addrFlag := flag.String("addr", envOr("TERMIYOU_ADDR", "127.0.0.1:8000"), "listen address (env TERMIYOU_ADDR)")
-	data := flag.String("data", envOr("TERMIYOU_DATA", "data"), "data directory (env TERMIYOU_DATA; a path ending in .json is the legacy single-user vault, its directory is the data directory)")
-	showVersion := flag.Bool("version", false, "print the version and exit")
-	flag.Parse()
-	if *showVersion {
-		os.Stdout.WriteString("termiyou " + version + "\n")
+	hs, err := setup(os.Args[1:], os.Stdout)
+	if err != nil {
+		if code, reported := exitStatus(err); reported {
+			os.Exit(code)
+		}
+		log.Fatal(err)
+	}
+	if hs == nil {
 		return
+	}
+	log.Fatal(hs.ListenAndServe())
+}
+
+// flagParseError marks a command line error that the flag package has already
+// reported to the user.
+type flagParseError struct{ error }
+
+// exitStatus maps an error from setup to a process exit code. reported is true
+// when the flag package has already printed the message, so main must not log
+// it again; other errors exit with status 1 through log.Fatal.
+func exitStatus(err error) (code int, reported bool) {
+	var pe flagParseError
+	switch {
+	case errors.Is(err, flag.ErrHelp):
+		return 0, true
+	case errors.As(err, &pe):
+		return 2, true
+	}
+	return 1, false
+}
+
+// setup parses the flags in args and the environment and builds the HTTP server
+// without starting it. It returns a nil server when the command is complete
+// (-version). Configuration errors are returned instead of ending the process.
+func setup(args []string, stdout io.Writer) (*http.Server, error) {
+	fset := flag.NewFlagSet(os.Args[0], flag.ContinueOnError)
+	addrFlag := fset.String("addr", envOr("TERMIYOU_ADDR", "127.0.0.1:8000"), "listen address (env TERMIYOU_ADDR)")
+	data := fset.String("data", envOr("TERMIYOU_DATA", "data"), "data directory (env TERMIYOU_DATA; a path ending in .json is the legacy single-user vault, its directory is the data directory)")
+	showVersion := fset.Bool("version", false, "print the version and exit")
+	if err := fset.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil, err
+		}
+		return nil, flagParseError{err}
+	}
+	if *showVersion {
+		io.WriteString(stdout, "termiyou "+version+"\n")
+		return nil, nil
 	}
 	log.Printf("termiyou %s", version)
 	addr := *addrFlag
@@ -58,7 +104,7 @@ func main() {
 		if bucket == "" {
 			// Falling back to an empty file store would let the next visitor
 			// become administrator, so refuse to start.
-			log.Fatal("TERMIYOU_STORAGE=s3 needs TERMIYOU_S3_BUCKET")
+			return nil, errors.New("TERMIYOU_STORAGE=s3 needs TERMIYOU_S3_BUCKET")
 		}
 		region := envOr("TERMIYOU_S3_REGION", envOr("AWS_REGION", "us-east-1"))
 		provider = &store.S3Provider{
@@ -77,11 +123,11 @@ func main() {
 	case "file":
 		p, err := store.NewFileProvider(dataRoot, legacyVault)
 		if err != nil {
-			log.Fatal(err)
+			return nil, err
 		}
 		provider = p
 	default:
-		log.Fatalf("TERMIYOU_STORAGE must be file or s3, got %q", storage)
+		return nil, fmt.Errorf("TERMIYOU_STORAGE must be file or s3, got %q", storage)
 	}
 
 	// Recordings are written to local disk, one directory per account, named
@@ -92,20 +138,11 @@ func main() {
 	if legacyRec == "" {
 		legacyRec = filepath.Join(dataRoot, "recordings")
 	}
-	recordingsDir := func(email string) string {
-		switch {
-		case recRoot != "":
-			return filepath.Join(recRoot, email)
-		case storage == "file":
-			return filepath.Join(store.UserDir(dataRoot, email), "recordings")
-		default:
-			return filepath.Join(dataRoot, "recordings", email)
-		}
-	}
+	recordingsDir := recordingsDirFunc(recRoot, storage, dataRoot)
 
 	static, err := fs.Sub(webFS, "web")
 	if err != nil {
-		log.Fatal(err)
+		return nil, err
 	}
 
 	cfg := app.Config{
@@ -122,7 +159,7 @@ func main() {
 	if v := strings.TrimSpace(os.Getenv("TERMIYOU_MAX_USERS")); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil {
-			log.Fatalf("TERMIYOU_MAX_USERS must be a number: %v", err)
+			return nil, fmt.Errorf("TERMIYOU_MAX_USERS must be a number: %v", err)
 		}
 		cfg.MaxUsers = n
 	}
@@ -145,7 +182,7 @@ func main() {
 		if v := strings.TrimSpace(os.Getenv("TERMIYOU_SYNC_INTERVAL")); v != "" {
 			d, err := time.ParseDuration(v)
 			if err != nil || d < 0 {
-				log.Fatalf("TERMIYOU_SYNC_INTERVAL must be a duration such as 15s (0 disables): %q", v)
+				return nil, fmt.Errorf("TERMIYOU_SYNC_INTERVAL must be a duration such as 15s (0 disables): %q", v)
 			}
 			cfg.SyncInterval = d
 		}
@@ -171,7 +208,7 @@ func main() {
 
 	srv, err := app.New(cfg, static)
 	if err != nil {
-		log.Fatal(err)
+		return nil, err
 	}
 
 	if n := srv.UserCount(); n == 0 {
@@ -180,8 +217,21 @@ func main() {
 		log.Printf("Termiyou on http://%s  (storage: %s, %d account(s), sign-up %s, user server access %t)",
 			addr, provider.Describe(), n, map[bool]string{true: "closed", false: "open"}[cfg.SignupClosed], cfg.UserServerAccess)
 	}
-	hs := &http.Server{Addr: addr, Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second}
-	log.Fatal(hs.ListenAndServe())
+	return &http.Server{Addr: addr, Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second}, nil
+}
+
+// recordingsDirFunc returns the per-account recordings directory resolver.
+func recordingsDirFunc(recRoot, storage, dataRoot string) func(email string) string {
+	return func(email string) string {
+		switch {
+		case recRoot != "":
+			return filepath.Join(recRoot, email)
+		case storage == "file":
+			return filepath.Join(store.UserDir(dataRoot, email), "recordings")
+		default:
+			return filepath.Join(dataRoot, "recordings", email)
+		}
+	}
 }
 
 func loopbackAddr(addr string) bool {
