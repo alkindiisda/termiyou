@@ -10,6 +10,7 @@ Hosts, terminals, SFTP, port forwarding and session replay. One Go binary with n
 
 [![CI](https://github.com/alkindiisda/termiyou/actions/workflows/ci.yml/badge.svg)](https://github.com/alkindiisda/termiyou/actions/workflows/ci.yml)
 [![codecov](https://codecov.io/gh/alkindiisda/termiyou/graph/badge.svg)](https://codecov.io/gh/alkindiisda/termiyou)
+[![Codacy Badge](https://app.codacy.com/project/badge/Grade/4274192865df4b13a068fc2a53cce821)](https://app.codacy.com/gh/alkindiisda/termiyou/dashboard?utm_source=gh&utm_medium=referral&utm_content=&utm_campaign=Badge_grade)
 [![Release](https://img.shields.io/github/v/release/alkindiisda/termiyou?include_prereleases)](https://github.com/alkindiisda/termiyou/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Go](https://img.shields.io/badge/Go-1.27-00ADD8?logo=go&logoColor=white)](go.mod)
