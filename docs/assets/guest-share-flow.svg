@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 260" width="900" height="260" role="img" aria-label="Guest sharing flow: owner creates a share, guest gets an emailed link, confirms a 6-digit code, then reaches only the shared host">
+  <style>
+    text { font-family: -apple-system, Segoe UI, Helvetica, Arial, sans-serif; fill: #e6e9f2; }
+    .box { fill: #171b27; stroke: #5b7cfa; stroke-width: 1.5; }
+    .sub { font-size: 12px; fill: #98a2bd; }
+    .h { font-size: 14px; font-weight: 600; }
+    .n { font-size: 13px; font-weight: 700; fill: #5b7cfa; }
+    .flow { fill: none; stroke: #7aa2ff; stroke-width: 2; stroke-dasharray: 6 8; animation: dash 1.2s linear infinite; }
+    @keyframes dash { to { stroke-dashoffset: -28; } }
+    .step { opacity: 0.35; animation: hl 8s infinite; }
+    .s2 { animation-delay: 2s; } .s3 { animation-delay: 4s; } .s4 { animation-delay: 6s; }
+    @keyframes hl { 0%, 100% { opacity: 0.35; } 5%, 22% { opacity: 1; } 30% { opacity: 0.35; } }
+  </style>
+  <defs><marker id="a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#7aa2ff"/></marker></defs>
+  <rect width="900" height="260" rx="14" fill="#10131c"/>
+  <g class="step"><rect class="box" x="20" y="70" width="190" height="110" rx="12"/>
+    <text class="n" x="36" y="96">1</text><text class="h" x="56" y="96">Owner shares a host</text>
+    <text class="sub" x="36" y="125">guest email, 1h to 7 days</text><text class="sub" x="36" y="145">Terminal and/or SFTP</text><text class="sub" x="36" y="165">no credentials leave the vault</text></g>
+  <g class="step s2"><rect class="box" x="250" y="70" width="190" height="110" rx="12"/>
+    <text class="n" x="266" y="96">2</text><text class="h" x="286" y="96">Guest gets a link</text>
+    <text class="sub" x="266" y="125">single use: /g/&lt;token&gt;</text><text class="sub" x="266" y="145">email holds link and expiry</text><text class="sub" x="266" y="165">only, no host or password</text></g>
+  <g class="step s3"><rect class="box" x="480" y="70" width="190" height="110" rx="12"/>
+    <text class="n" x="496" y="96">3</text><text class="h" x="516" y="96">6-digit code</text>
+    <text class="sub" x="496" y="125">mailed to the same address</text><text class="sub" x="496" y="145">10 minutes, 5 attempts</text><text class="sub" x="496" y="165">rate limited</text></g>
+  <g class="step s4"><rect class="box" x="710" y="70" width="170" height="110" rx="12"/>
+    <text class="n" x="726" y="96">4</text><text class="h" x="746" y="96">Shared host only</text>
+    <text class="sub" x="726" y="125">Terminal and Files tabs</text><text class="sub" x="726" y="145">recorded in Logs</text><text class="sub" x="726" y="165">revoke ends it at once</text></g>
+  <path class="flow" d="M210 125 H250" marker-end="url(#a)"/>
+  <path class="flow" d="M440 125 H480" marker-end="url(#a)"/>
+  <path class="flow" d="M670 125 H710" marker-end="url(#a)"/>
+  <text class="sub" x="450" y="35" text-anchor="middle">Guest sharing needs the owner to be logged in, plus Resend and an https public URL.</text>
+  <text class="sub" x="450" y="225" text-anchor="middle">Illustration of the flow described in the Guest sharing section.</text>
+</svg>

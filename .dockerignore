@@ -1,0 +1,13 @@
+.git
+.agents
+.kiro
+data/
+*.exe
+*.tmp
+.env
+Dockerfile
+docker-compose.yml
+dist/
+android/
+ios/
+scripts/

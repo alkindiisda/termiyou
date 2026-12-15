@@ -1,0 +1,35 @@
+name: Termiyou
+options:
+  bundleIdPrefix: app.termiyou
+  deploymentTarget:
+    iOS: "15.0"
+targets:
+  Termiyou:
+    type: application
+    platform: iOS
+    sources: [Termiyou]
+    # Built by: gomobile bind -target=ios -o ios/Mobile.xcframework ./mobile
+    dependencies:
+      - framework: Mobile.xcframework
+        embed: false
+    # XcodeGen writes Termiyou/Info.plist from these properties.
+    info:
+      path: Termiyou/Info.plist
+      properties:
+        CFBundleDisplayName: Termiyou
+        UILaunchScreen: {}
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        # Plain HTTP only for the in-app server on localhost.
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+        NSFaceIDUsageDescription: "Unlock Termiyou with Face ID instead of typing your key."
+        NSCameraUsageDescription: "Scan the QR code of another Termiyou device to join its synced vault."
+        # Downloads are saved in the app's Documents/Downloads folder, which the
+        # Files app shows under On My iPhone, Termiyou.
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.termiyou.Termiyou
+        GENERATE_INFOPLIST_FILE: YES

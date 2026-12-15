@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 300" width="900" height="300" role="img" aria-label="Encryption flow: your key goes through scrypt, unwraps the master secret, which seals the vault with AES-256-GCM">
+  <style>
+    text { font-family: -apple-system, Segoe UI, Helvetica, Arial, sans-serif; fill: #e6e9f2; }
+    .box { fill: #171b27; stroke: #5b7cfa; stroke-width: 1.5; }
+    .sub { font-size: 12px; fill: #98a2bd; }
+    .h { font-size: 15px; font-weight: 600; }
+    .flow { fill: none; stroke: #7aa2ff; stroke-width: 2; stroke-dasharray: 6 8; animation: dash 1.2s linear infinite; }
+    @keyframes dash { to { stroke-dashoffset: -28; } }
+    .pulse { animation: pulse 6s infinite; opacity: 0.35; }
+    .p2 { animation-delay: 1s; } .p3 { animation-delay: 2s; } .p4 { animation-delay: 3s; } .p5 { animation-delay: 4s; }
+    @keyframes pulse { 0%, 100% { opacity: 0.35; } 10%, 25% { opacity: 1; } 40% { opacity: 0.35; } }
+  </style>
+  <defs><marker id="a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#7aa2ff"/></marker></defs>
+  <rect width="900" height="300" rx="14" fill="#10131c"/>
+  <g class="pulse"><rect class="box" x="20" y="100" width="140" height="80" rx="12"/>
+    <text class="h" x="90" y="134" text-anchor="middle">Your key</text><text class="sub" x="90" y="154" text-anchor="middle">or a passkey (PRF)</text></g>
+  <g class="pulse p2"><rect class="box" x="210" y="100" width="140" height="80" rx="12"/>
+    <text class="h" x="280" y="134" text-anchor="middle">scrypt</text><text class="sub" x="280" y="154" text-anchor="middle">N=32768, r=8, p=1</text></g>
+  <g class="pulse p3"><rect class="box" x="400" y="100" width="150" height="80" rx="12"/>
+    <text class="h" x="475" y="134" text-anchor="middle">Unwrap master</text><text class="sub" x="475" y="154" text-anchor="middle">random secret per account</text></g>
+  <g class="pulse p4"><rect class="box" x="600" y="100" width="130" height="80" rx="12"/>
+    <text class="h" x="665" y="134" text-anchor="middle">AES-256-GCM</text><text class="sub" x="665" y="154" text-anchor="middle">new salt and nonce</text></g>
+  <g class="pulse p5"><rect class="box" x="770" y="100" width="110" height="80" rx="12"/>
+    <text class="h" x="825" y="134" text-anchor="middle">Storage</text><text class="sub" x="825" y="154" text-anchor="middle">vault, recordings</text></g>
+  <path class="flow" d="M160 140 H210" marker-end="url(#a)"/>
+  <path class="flow" d="M350 140 H400" marker-end="url(#a)"/>
+  <path class="flow" d="M550 140 H600" marker-end="url(#a)"/>
+  <path class="flow" d="M730 140 H770" marker-end="url(#a)"/>
+  <rect class="box" x="400" y="215" width="150" height="50" rx="10" stroke-dasharray="4 4"/>
+  <text class="sub" x="475" y="236" text-anchor="middle">Recovery code also wraps</text>
+  <text class="sub" x="475" y="252" text-anchor="middle">the master secret</text>
+  <path d="M475 215 V180" stroke="#7aa2ff" stroke-width="1.5" stroke-dasharray="3 4" fill="none" marker-end="url(#a)"/>
+  <text class="sub" x="450" y="30" text-anchor="middle">The key lives in server memory only while you have a session. It is never written to disk or logged.</text>
+  <text class="sub" x="450" y="48" text-anchor="middle">Illustration of the flow described in the Encryption section.</text>
+</svg>

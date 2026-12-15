@@ -1,0 +1,15 @@
+termiyou.exe
+data/
+*.tmp
+.env
+
+dist/
+android/app/libs/*.aar
+android/build/
+android/app/build/
+ios/*.xcframework
+ios/*.xcodeproj
+android/local.properties
+android/.gradle/
+android/app/libs/*.jar
+ios/Termiyou/Info.plist

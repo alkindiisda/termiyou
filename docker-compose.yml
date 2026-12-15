@@ -1,0 +1,40 @@
+services:
+  termiyou:
+    build: .
+    image: termiyou
+    restart: unless-stopped
+    ports:
+      # Published on the host's loopback only. Put an https reverse proxy in
+      # front to reach it from elsewhere.
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - termiyou-data:/data
+    # Option 1 (default): read variables from a .env file next to this file.
+    # Unset variables fall back to the app defaults, so nothing is listed in
+    # an environment block here (entries there would override this file).
+    env_file:
+      - path: .env
+        required: false
+    # Option 2: remove env_file above and set variables here instead.
+    # ${VAR:-default} takes the value from the shell or a .env file used by
+    # compose, else the default. Do not combine it with Option 1.
+    # environment:
+    #   TERMIYOU_PASSWORD: ${TERMIYOU_PASSWORD:-}
+    #   TERMIYOU_SIGNUP: ${TERMIYOU_SIGNUP:-open}
+    #   TERMIYOU_MAX_USERS: ${TERMIYOU_MAX_USERS:-100}
+    #   TERMIYOU_USER_SERVER_ACCESS: ${TERMIYOU_USER_SERVER_ACCESS:-}
+    #   TERMIYOU_LOCAL_PEERS: ${TERMIYOU_LOCAL_PEERS:-}
+    #   TERMIYOU_ALLOWED_HOSTS: ${TERMIYOU_ALLOWED_HOSTS:-}
+    #   TERMIYOU_PUBLIC_URL: ${TERMIYOU_PUBLIC_URL:-}
+    #   RESEND_API_KEY: ${RESEND_API_KEY:-}
+    #   TERMIYOU_MAIL_FROM: ${TERMIYOU_MAIL_FROM:-}
+    # S3 storage (instead of the /data volume) goes in the same place:
+    #   TERMIYOU_STORAGE: s3
+    #   TERMIYOU_S3_BUCKET: my-bucket
+    #   TERMIYOU_S3_PREFIX: termiyou/
+    #   TERMIYOU_S3_REGION: us-east-1
+    #   AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+    #   AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
+
+volumes:
+  termiyou-data:

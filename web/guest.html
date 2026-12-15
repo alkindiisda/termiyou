@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Termiyou guest access</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%235b7cfa'/%3E%3Cpath d='M9 11l6 5-6 5M17 22h7' stroke='white' stroke-width='2.6' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/vendor/xterm.css">
+  <meta name="theme-color" content="#16181e">
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body>
+  <!-- Absolute asset paths: the page is served at /g/<token> and then rewritten to /g/session. -->
+  <div id="gLoading" class="login">
+    <div class="login-card"><div class="brand-mark big"></div><h1>Termiyou</h1><div class="spinner" style="margin:18px auto 0"></div></div>
+  </div>
+
+  <div id="gCode" class="login hidden">
+    <form class="login-card" id="gCodeForm" autocomplete="off">
+      <div class="brand-mark big"></div>
+      <h1>Verify your email</h1>
+      <p class="muted" id="gCodeHint">We sent a 6-digit code to the email address this invitation was sent to. Enter it below.</p>
+      <input type="text" name="code" id="gCodeInput" inputmode="numeric" pattern="[0-9]*" maxlength="6" placeholder="123456" autocomplete="one-time-code" required style="text-align:center;letter-spacing:6px;font-size:20px">
+      <button class="btn primary block" type="submit" id="gVerifyBtn">Continue</button>
+      <button class="btn ghost block" type="button" id="gResendBtn" style="margin-top:8px">Send a new code</button>
+      <div class="login-err" id="gCodeErr"></div>
+      <p class="muted" style="font-size:12px;margin:10px 0 0">No email after a few minutes? The invitation may have expired or already been used. Ask the person who invited you for a new one.</p>
+    </form>
+  </div>
+
+  <div id="gEnded" class="login hidden">
+    <div class="login-card">
+      <div class="brand-mark big"></div>
+      <h1>Access ended</h1>
+      <p class="muted" id="gEndedMsg">This guest session is over. Ask the person who invited you for a new invitation if you still need access.</p>
+    </div>
+  </div>
+
+  <div id="app" class="app guest-mode hidden">
+    <header class="tabbar">
+      <div class="tabs-fixed">
+        <button class="tab fixed active" data-gtab="term" id="gTabTerm" title="Terminal"><span data-icon="terminal"></span><span>Terminal</span></button>
+        <button class="tab fixed" data-gtab="sftp" id="gTabSftp" title="Files"><span data-icon="folder"></span><span>Files</span></button>
+      </div>
+      <div class="tabs hidden" id="sessionTabs"></div>
+      <div class="tabbar-spacer"></div>
+      <div class="guest-info"><span id="gHost" class="guest-host"></span><span id="gExpiry" class="tag"></span></div>
+    </header>
+    <div class="body">
+      <section class="view" id="view-terms"></section>
+      <section class="view hidden" id="view-sftp"></section>
+    </div>
+  </div>
+
+  <div id="modalRoot"></div>
+  <div id="toasts"></div>
+  <div id="ctxMenu" class="ctx hidden"></div>
+
+  <script src="/vendor/xterm.js"></script>
+  <script src="/vendor/addon-fit.js"></script>
+  <script src="/vendor/addon-web-links.js"></script>
+  <script src="/js/core.js"></script>
+  <script src="/js/autocomplete.js"></script>
+  <script src="/js/touchselect.js"></script>
+  <script src="/js/terminal.js"></script>
+  <script src="/js/sftp.js"></script>
+  <script src="/js/guest.js"></script>
+</body>
+</html>

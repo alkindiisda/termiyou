@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <title>Termiyou</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%235b7cfa'/%3E%3Cpath d='M9 11l6 5-6 5M17 22h7' stroke='white' stroke-width='2.6' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="vendor/xterm.css">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/icons/icon.svg">
+  <meta name="theme-color" content="#16181e">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Termiyou">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <div id="login" class="login hidden">
+    <form class="login-card" id="loginForm">
+      <div class="brand-mark big"></div>
+      <h1>Termiyou</h1>
+      <p class="muted">Enter the access password to continue.</p>
+      <input type="password" name="password" placeholder="Password" autocomplete="current-password" required>
+      <button class="btn primary block" type="submit">Sign in</button>
+      <div class="login-err" id="loginErr"></div>
+    </form>
+  </div>
+
+  <div id="authScreen" class="login hidden">
+    <div class="login-card auth-card">
+      <div class="brand-mark big"></div>
+      <h1>Termiyou</h1>
+      <div id="authTabs" class="seg" role="tablist">
+        <button type="button" role="tab" data-auth-tab="login">Log in</button>
+        <button type="button" role="tab" data-auth-tab="signup">Sign up</button>
+      </div>
+      <p class="auth-hint" id="authHint"></p>
+      <p class="auth-note hidden" id="authJoin">Already use Termiyou on another device? <button type="button" class="link-btn" data-auth-join>Connect it</button></p>
+
+      <form id="authLogin" class="auth-form" autocomplete="on" novalidate>
+        <label class="field"><span>Email</span>
+          <input type="email" name="email" placeholder="you@example.com" autocomplete="username" autocapitalize="none" spellcheck="false" inputmode="email" required>
+        </label>
+        <label class="field"><span>Encryption key</span>
+          <span class="pw"><input type="password" name="key" placeholder="Your encryption key" autocomplete="current-password" required><button type="button" class="pw-toggle" data-pw-toggle aria-label="Show key"><span data-icon="eye" data-size="16"></span></button></span>
+        </label>
+        <button class="btn primary block lg" type="submit">Log in</button>
+        <button type="button" class="btn block hidden" id="passkeyLogin">Use passkey</button>
+        <button type="button" class="btn block hidden" id="bioLogin">Unlock with fingerprint or face</button>
+        <button type="button" class="link-btn" data-auth-tab="recover">Forgot your key?</button>
+      </form>
+
+      <div id="authSignup" class="hidden">
+        <ol class="steps" id="signupSteps">
+          <li data-step="email"><b>1</b><span>Email</span></li>
+          <li data-step="code"><b>2</b><span>Verify</span></li>
+          <li data-step="key"><b>3</b><span>Key</span></li>
+        </ol>
+        <form id="signupEmail" class="auth-form" novalidate>
+          <label class="field"><span>Email</span>
+            <input type="email" name="email" placeholder="you@example.com" autocomplete="email" autocapitalize="none" spellcheck="false" inputmode="email" required>
+          </label>
+          <button class="btn primary block lg" type="submit" data-label-verify="Send code" data-label-plain="Continue">Continue</button>
+        </form>
+        <form id="signupCode" class="auth-form hidden" novalidate>
+          <p class="auth-note">Enter the 6-digit code sent to <b data-signup-email></b>.</p>
+          <input class="otp" type="text" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000" aria-label="Verification code" required>
+          <button class="btn primary block lg" type="submit">Verify email</button>
+          <div class="auth-links">
+            <button type="button" class="link-btn" data-signup-back>Change email</button>
+            <button type="button" class="link-btn" data-signup-resend>Resend code</button>
+          </div>
+        </form>
+        <form id="signupKey" class="auth-form hidden" novalidate>
+          <div class="email-chip"><span data-icon="user" data-size="14"></span><span data-signup-email></span><button type="button" class="link-btn" data-signup-back>Change</button></div>
+          <label class="field"><span>Encryption key</span>
+            <span class="pw"><input type="password" name="key" placeholder="At least 12 characters" autocomplete="new-password" required><button type="button" class="pw-toggle" data-pw-toggle aria-label="Show key"><span data-icon="eye" data-size="16"></span></button></span>
+          </label>
+          <div class="meter" data-key-meter><i></i></div>
+          <label class="field"><span>Confirm key</span>
+            <input type="password" name="confirm" placeholder="Type the key again" autocomplete="new-password" required>
+          </label>
+          <button class="btn primary block lg" type="submit">Create account</button>
+        </form>
+      </div>
+
+      <form id="authRecover" class="auth-form hidden" novalidate>
+        <label class="field"><span>Email</span>
+          <input type="email" name="email" placeholder="you@example.com" autocomplete="username" autocapitalize="none" spellcheck="false" inputmode="email" required>
+        </label>
+        <label class="field"><span>Recovery code</span>
+          <input type="text" name="recoveryCode" placeholder="From your saved recovery file" autocomplete="off" spellcheck="false" class="mono" required>
+        </label>
+        <label class="field"><span>New encryption key</span>
+          <span class="pw"><input type="password" name="key" placeholder="At least 12 characters" autocomplete="new-password" required><button type="button" class="pw-toggle" data-pw-toggle aria-label="Show key"><span data-icon="eye" data-size="16"></span></button></span>
+        </label>
+        <label class="field"><span>Confirm new key</span>
+          <input type="password" name="confirm" placeholder="Type the key again" autocomplete="new-password" required>
+        </label>
+        <button class="btn primary block lg" type="submit">Set new key</button>
+        <button type="button" class="link-btn" data-auth-tab="login">Back to log in</button>
+      </form>
+      <div class="login-err" id="authErr" role="alert"></div>
+    </div>
+  </div>
+
+  <div id="app" class="app hidden">
+    <header class="tabbar">
+      <div class="tabs-fixed">
+        <button class="tab fixed active" data-tab="vault" title="Vault"><span data-icon="grid"></span><span>Vault</span></button>
+        <button class="tab fixed" data-tab="sftp" title="SFTP"><span data-icon="folder"></span><span>SFTP</span></button>
+      </div>
+      <div class="tabs" id="sessionTabs"></div>
+      <button class="tab-add" id="newTabBtn" title="New connection (Alt+T)"><span data-icon="plus"></span></button>
+      <div class="tabbar-spacer"></div>
+    </header>
+
+    <div class="body">
+      <section class="view" id="view-vault">
+        <aside class="sidebar">
+          <div class="brand"><div class="brand-mark"></div><span>Termiyou</span></div>
+          <nav class="nav" id="nav">
+            <button data-section="hosts" class="active"><span data-icon="server"></span>Hosts</button>
+            <button data-section="keychain"><span data-icon="key"></span>Keychain</button>
+            <button data-section="forwards"><span data-icon="forward"></span>Port Forwarding</button>
+            <button data-section="snippets"><span data-icon="code"></span>Snippets</button>
+            <button data-section="knownhosts"><span data-icon="shield"></span>Known Hosts</button>
+            <button data-section="shares"><span data-icon="link"></span>Shares</button>
+            <button data-section="logs"><span data-icon="clock"></span>Logs</button>
+          </nav>
+          <div class="nav nav-bottom">
+            <button data-section="settings"><span data-icon="gear"></span>Settings</button>
+            <button id="logoutBtn" title="Log out"><span data-icon="logout"></span>Log out</button>
+          </div>
+          <div class="sync-side" data-sync-badge></div>
+        </aside>
+        <main class="content" id="vaultContent"></main>
+        <aside class="panel" id="panel"></aside>
+      </section>
+
+      <section class="view hidden" id="view-sftp"></section>
+      <section class="view hidden" id="view-terms"></section>
+    </div>
+  </div>
+
+  <div id="modalRoot"></div>
+  <div id="toasts"></div>
+  <div id="ctxMenu" class="ctx hidden"></div>
+
+  <script src="vendor/xterm.js"></script>
+  <script src="vendor/addon-fit.js"></script>
+  <script src="vendor/addon-web-links.js"></script>
+  <script src="vendor/addon-search.js"></script>
+  <script src="js/core.js"></script>
+<script src="js/native.js"></script>
+  <script src="js/vault.js"></script>
+  <script src="vendor/qrcode.js"></script>
+  <script src="js/sync.js"></script>
+  <script src="js/import.js"></script>
+  <script src="js/replay.js"></script>
+  <script src="js/autocomplete.js"></script>
+  <script src="js/touchselect.js"></script>
+  <script src="js/terminal.js"></script>
+  <script src="js/sftp.js"></script>
+  <script src="js/main.js"></script>
+</body>
+</html>

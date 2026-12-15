@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 470" width="900" height="470" role="img" aria-label="Architecture: no backend service and no database. A browser, or the app with the server built in, uses one Termiyou Go binary, which dials SSH hosts and stores encrypted files on local disk or in an S3-compatible bucket that syncs all devices. Guest sharing is available on a web server only.">
+  <style>
+    text { font-family: -apple-system, Segoe UI, Helvetica, Arial, sans-serif; fill: #e6e9f2; }
+    .box { fill: #171b27; stroke: #5b7cfa; stroke-width: 1.5; }
+    .srv { fill: #1b2240; stroke: #5b7cfa; stroke-width: 2; }
+    .sub { font-size: 12px; fill: #98a2bd; }
+    .h { font-size: 15px; font-weight: 600; }
+    .flow { fill: none; stroke: #7aa2ff; stroke-width: 2; stroke-dasharray: 6 8; animation: dash 1.2s linear infinite; }
+    .flow2 { stroke: #7ee2a8; }
+    .flow3 { stroke: #f5b86b; }
+    @keyframes dash { to { stroke-dashoffset: -28; } }
+    .lbl { font-size: 11px; fill: #98a2bd; }
+  </style>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#7aa2ff"/></marker>
+  </defs>
+  <rect width="900" height="470" rx="14" fill="#10131c"/>
+
+  <rect class="box" x="30" y="70" width="170" height="100" rx="12"/>
+  <text class="h" x="115" y="108" text-anchor="middle">Browser</text>
+  <text class="sub" x="115" y="128" text-anchor="middle">UI, xterm.js, PWA</text>
+  <text class="sub" x="115" y="146" text-anchor="middle">split panes, passkey</text>
+
+  <rect class="box" x="30" y="230" width="170" height="110" rx="12"/>
+  <text class="h" x="115" y="262" text-anchor="middle">Desktop / mobile app</text>
+  <text class="sub" x="115" y="282" text-anchor="middle">same UI in a web view</text>
+  <text class="sub" x="115" y="300" text-anchor="middle">server built in, one account</text>
+  <text class="sub" x="115" y="318" text-anchor="middle">fingerprint / face unlock</text>
+
+  <rect class="srv" x="330" y="110" width="230" height="180" rx="14"/>
+  <text class="h" x="445" y="145" text-anchor="middle">Termiyou server</text>
+  <text class="sub" x="445" y="165" text-anchor="middle">one Go binary, no database</text>
+  <text class="sub" x="445" y="195" text-anchor="middle">accounts and sessions</text>
+  <text class="sub" x="445" y="215" text-anchor="middle">SSH, SFTP, port forwarding</text>
+  <text class="sub" x="445" y="235" text-anchor="middle">AES-256-GCM encryption</text>
+  <text class="sub" x="445" y="255" text-anchor="middle">split panes, session recorder</text>
+
+  <rect class="box" x="700" y="30" width="170" height="80" rx="12"/>
+  <text class="h" x="785" y="64" text-anchor="middle">SSH hosts</text>
+  <text class="sub" x="785" y="84" text-anchor="middle">your servers, jump hosts</text>
+
+  <rect class="box" x="700" y="160" width="170" height="80" rx="12"/>
+  <text class="h" x="785" y="194" text-anchor="middle">Local file or S3</text>
+  <text class="sub" x="785" y="214" text-anchor="middle">AWS, R2, B2, MinIO; sync</text>
+
+  <rect class="box" x="700" y="290" width="170" height="80" rx="12"/>
+  <text class="h" x="785" y="324" text-anchor="middle">Resend (optional)</text>
+  <text class="sub" x="785" y="344" text-anchor="middle">codes, guest share links</text>
+
+  <path class="flow" d="M200 120 C265 120 265 170 330 170" marker-end="url(#a)"/>
+  <text class="lbl" x="262" y="106" text-anchor="middle">HTTPS + WebSocket</text>
+  <path class="flow" d="M200 285 C265 285 265 240 330 240" marker-end="url(#a)"/>
+  <text class="lbl" x="265" y="300" text-anchor="middle">built in (127.0.0.1)</text>
+  <path class="flow flow2" d="M560 150 C630 150 630 70 700 70" marker-end="url(#a)"/>
+  <text class="lbl" x="640" y="110" text-anchor="middle">SSH / SFTP</text>
+  <path class="flow flow3" d="M560 200 H700" marker-end="url(#a)"/>
+  <text class="lbl" x="630" y="192" text-anchor="middle">ciphertext</text>
+  <path class="flow" d="M560 250 C630 250 630 330 700 330" marker-end="url(#a)"/>
+  <text class="lbl" x="640" y="300" text-anchor="middle">HTTPS API</text>
+  <text x="450" y="395" text-anchor="middle" class="sub">No backend service and no database: data is encrypted files on local disk or in an S3-compatible bucket.</text>
+  <text x="450" y="413" text-anchor="middle" class="sub">Apps sync across devices and OS through the same bucket (QR code or link). Browser users sync by signing in to the same server.</text>
+  <text x="450" y="431" text-anchor="middle" class="sub">Login: email + key; passkeys in browsers; fingerprint / face in the Android, iOS and Windows apps.</text>
+  <text x="450" y="449" text-anchor="middle" class="sub">Guest sharing (time-limited, credentials hidden) needs a web server with email and a public https address.</text>
+</svg>
