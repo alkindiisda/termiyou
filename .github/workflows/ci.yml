@@ -27,7 +27,12 @@ jobs:
           if [ -n "$out" ]; then echo "Needs gofmt:"; echo "$out"; exit 1; fi
       - run: go vet ./...
       - run: go build ./...
-      - run: go test ./...
+      - run: go test -coverprofile=coverage.txt ./...
+      - name: Coverage must be at least 80%
+        run: |
+          total=$(go tool cover -func=coverage.txt | awk '/^total:/ {gsub("%","",$3); print $3}')
+          echo "total coverage: ${total}%"
+          awk -v t="$total" 'BEGIN { exit (t+0 >= 80) ? 0 : 1 }'
 
   web:
     runs-on: ubuntu-latest

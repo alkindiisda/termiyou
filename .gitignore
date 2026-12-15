@@ -13,3 +13,5 @@ android/local.properties
 android/.gradle/
 android/app/libs/*.jar
 ios/Termiyou/Info.plist
+
+coverage.txt
