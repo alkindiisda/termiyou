@@ -5,7 +5,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
-First development version. The code has not been released, and has not yet been fully built and tested.
+## [0.1.0] - 2026-12-15
+
+First release. Early version: the Android and iOS apps are not yet tested on devices.
 
 ### Added
 
