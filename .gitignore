@@ -2,7 +2,7 @@ termiyou.exe
 data/
 *.tmp
 .env
-
+.agents
 dist/
 android/app/libs/*.aar
 android/build/

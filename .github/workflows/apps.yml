@@ -20,7 +20,7 @@ jobs:
           go-version-file: go.mod
       - run: ./scripts/build.ps1 windows -Version "${{ github.ref_name }}"
         shell: pwsh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: desktop-windows-amd64
           path: dist/windows/*
@@ -36,7 +36,7 @@ jobs:
       - run: bash scripts/build.sh linux --version "${{ github.ref_name }}"
       # A tarball keeps the executable bit, which artifact uploads drop.
       - run: tar -czf dist/termiyou-desktop-linux-amd64.tar.gz -C dist/linux .
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: desktop-linux-amd64
           path: dist/termiyou-desktop-linux-amd64.tar.gz
@@ -50,7 +50,7 @@ jobs:
           go-version-file: go.mod
       - run: bash scripts/build.sh macos --version "${{ github.ref_name }}"
       - run: cd dist/macos && zip -qry Termiyou-macos.zip Termiyou.app
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: desktop-macos-universal
           path: dist/macos/Termiyou-macos.zip
@@ -62,14 +62,14 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with: { distribution: temurin, java-version: 17 }
-      - uses: android-actions/setup-android@v3
+      - uses: android-actions/setup-android@v4
       - run: sdkmanager "ndk;26.1.10909125" "platforms;android-34" "build-tools;34.0.0"
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v6
         with: { gradle-version: "8.9" }
       - run: bash scripts/build.sh android --version "${{ github.ref_name }}"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: android-debug-apk
           path: dist/android/*.apk
