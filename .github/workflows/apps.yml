@@ -83,3 +83,32 @@ jobs:
           go-version-file: go.mod
       - run: brew install xcodegen
       - run: bash scripts/build.sh ios --version "${{ github.ref_name }}"
+
+  # On a tag push, attach the app builds to the GitHub Release that release.yml creates.
+  publish:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [windows, linux, macos, android]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: apps
+          pattern: "{desktop-*,android-debug-apk}"
+          merge-multiple: true
+      - name: Upload to release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          ls -R apps
+          # release.yml creates the release; wait for it (it runs tests and builds first).
+          for i in $(seq 1 60); do
+            gh release view "$TAG" >/dev/null 2>&1 && break
+            echo "waiting for release $TAG ($i/60)"; sleep 30
+          done
+          gh release view "$TAG" >/dev/null
+          gh release upload "$TAG" apps/* --clobber
+
