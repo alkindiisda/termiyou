@@ -255,9 +255,9 @@ func TestAppSyncEnableJoinStop(t *testing.T) {
 	}
 	noSecrets(t, "join code", jc)
 
-	// A second device with its own data joins by merging.
+	// A second device of the same account, with its own data, joins by merging.
 	b := newAppSyncServer(t)
-	b.c = b.signup("other@example.com", "other-long-key-12")
+	b.c = b.signup(adminName, unlockKey)
 	if c := b.do("POST", "/api/hosts", map[string]any{"label": "from-b", "address": "10.0.0.2", "port": 22, "username": "u"}, nil); c != 201 {
 		t.Fatalf("add host on B: %d", c)
 	}
