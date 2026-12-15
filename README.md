@@ -9,6 +9,7 @@
 Hosts, terminals, SFTP, port forwarding and session replay. One Go binary with no database, or a standalone app for Windows, macOS, Linux, Android and iOS.
 
 [![CI](https://github.com/alkindiisda/termiyou/actions/workflows/ci.yml/badge.svg)](https://github.com/alkindiisda/termiyou/actions/workflows/ci.yml)
+[![codecov](https://codecov.io/gh/alkindiisda/termiyou/graph/badge.svg)](https://codecov.io/gh/alkindiisda/termiyou)
 [![Release](https://img.shields.io/github/v/release/alkindiisda/termiyou?include_prereleases)](https://github.com/alkindiisda/termiyou/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Go](https://img.shields.io/badge/Go-1.27-00ADD8?logo=go&logoColor=white)](go.mod)
