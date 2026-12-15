@@ -93,7 +93,7 @@ func Open(path, passphrase string, cols, rows int, title string, max int64) (*Re
 	r := &Recorder{f: f, start: time.Now(), max: max, stop: make(chan struct{}), done: make(chan struct{})}
 	salt := make([]byte, saltLen)
 	if _, err := rand.Read(salt); err != nil {
-		f.Close()
+		err = errors.Join(err, f.Close())
 		os.Remove(path)
 		return nil, err
 	}
@@ -105,7 +105,7 @@ func Open(path, passphrase string, cols, rows int, title string, max int64) (*Re
 		_, err = f.Write(append([]byte(magic), salt...))
 	}
 	if err != nil {
-		f.Close()
+		err = errors.Join(err, f.Close())
 		os.Remove(path)
 		return nil, err
 	}
