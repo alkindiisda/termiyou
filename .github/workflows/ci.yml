@@ -35,6 +35,12 @@ jobs:
           total=$(go tool cover -func=coverage.txt | awk '/^total:/ {gsub("%","",$3); print $3}')
           echo "total coverage: ${total}%"
           awk -v t="$total" 'BEGIN { exit (t+0 >= 90) ? 0 : 1 }'
+      - name: Upload coverage to Codecov
+        uses: codecov/codecov-action@v5
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          files: coverage.txt
+          fail_ci_if_error: false
 
   web:
     runs-on: ubuntu-latest
