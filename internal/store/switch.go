@@ -45,8 +45,8 @@ func (s *SwitchProvider) Vault(email string) Backend {
 func (s *SwitchProvider) Keys(email string) Backend {
 	return &switchBackend{get: func() Backend { return s.Current().Keys(email) }}
 }
-func (s *SwitchProvider) Legacy() Backend            { return s.Current().Legacy() }
-func (s *SwitchProvider) Describe() string           { return s.Current().Describe() }
+func (s *SwitchProvider) Legacy() Backend  { return s.Current().Legacy() }
+func (s *SwitchProvider) Describe() string { return s.Current().Describe() }
 func (s *SwitchProvider) RetireLegacy(ctx context.Context) error {
 	return s.Current().RetireLegacy(ctx)
 }

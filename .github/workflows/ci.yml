@@ -35,7 +35,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 26
       - run: node tools/autocomplete_test.js
       - run: node tools/import_test.js
       - run: node tools/split_test.js
