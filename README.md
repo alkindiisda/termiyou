@@ -139,6 +139,20 @@ Every feature in detail: [docs/FEATURES.md](docs/FEATURES.md).
 **Windows says "Windows protected your PC".** The app is not signed with a trusted certificate. Choose **More info, Run anyway**. See [Install warnings](docs/BUILD.md#install-warnings).
 
 
+## Code scanning notes
+
+CodeQL reports some alerts that are intended behavior for an SSH, SFTP and sync client. They are dismissed in GitHub with a reason, and listed here so you know what they are.
+
+| Alert | Where | Why it is expected |
+| --- | --- | --- |
+| Command injection (`go/command-injection`) | `internal/app/keys.go` | The app runs commands on a host you chose, over your own SSH session. That is the purpose of the feature. |
+| Request forgery (`go/request-forgery`) | `internal/store/backend.go` | Sync calls the S3-compatible endpoint you configure. On a shared server, restrict who can change sync settings, because a user could point it at internal addresses. |
+| Path injection (`go/path-injection`) | `internal/app/sftp.go`, `internal/store/provider.go` | SFTP and local file browsing use paths you pick. The server runs with your own file permissions. |
+| Weak hashing (`go/weak-sensitive-data-hashing`) | `internal/app/server.go` | SHA-256 only makes two values the same length for a constant-time comparison of the optional site password. Nothing is stored with it. Vault keys use a slow key derivation function. |
+| Cookie `Secure` (`go/cookie-secure-not-set`) | `embedded/embedded.go` | The desktop app serves only on loopback over HTTP, and a `Secure` cookie would not be sent. The cookie is `HttpOnly` and `SameSite=Strict`. |
+| Unpinned actions (`actions/unpinned-tag`) | `.github/workflows` | Actions are pinned by major version tag and updated by Dependabot. |
+
+The cookie flags on logout were a real finding and are fixed.
 ## Contributing
 
 Contributions are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for setup, tests and the project layout, and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md). Changes are listed in [CHANGELOG.md](CHANGELOG.md). Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md).
