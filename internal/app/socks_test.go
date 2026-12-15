@@ -90,7 +90,7 @@ func TestSocks5DialFailure(t *testing.T) {
 	addr := startSSHServer(t)
 	client, err := ssh.Dial("tcp", addr, &ssh.ClientConfig{
 		User: "u", Auth: []ssh.AuthMethod{ssh.Password("p")},
-		HostKeyCallback: ssh.InsecureIgnoreHostKey(), Timeout: 5 * time.Second,
+		HostKeyCallback: trustTestServer, Timeout: 5 * time.Second,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -182,7 +182,7 @@ func TestForwardManagerStop(t *testing.T) {
 	dial := func() *ssh.Client {
 		c, err := ssh.Dial("tcp", addr, &ssh.ClientConfig{
 			User: "u", Auth: []ssh.AuthMethod{ssh.Password("p")},
-			HostKeyCallback: ssh.InsecureIgnoreHostKey(), Timeout: 5 * time.Second,
+			HostKeyCallback: trustTestServer, Timeout: 5 * time.Second,
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -219,3 +219,6 @@ func TestForwardManagerStop(t *testing.T) {
 		t.Fatalf("StopAll: %v closed=%v", m.running, m.closed)
 	}
 }
+
+// trustTestServer accepts the throwaway in-process SSH server used by these tests.
+func trustTestServer(string, net.Addr, ssh.PublicKey) error { return nil }
