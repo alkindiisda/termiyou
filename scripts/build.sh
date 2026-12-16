@@ -46,6 +46,14 @@ step() { printf '\n\033[36m==> %s\033[0m\n' "$*"; }
 need() { command -v "$1" >/dev/null 2>&1 || { echo "'$1' not found. $2" >&2; exit 1; }; }
 LDFLAGS="-s -w -X main.version=$VERSION"
 
+# app_version is the version for app metadata (Info.plist, Xcode): v1.2.3-rc1
+# becomes 1.2.3, and builds without a release version are 0.0.0.
+app_version() {
+  local v="${VERSION#v}"
+  v="${v%%-*}"
+  case "$v" in [0-9]*.[0-9]*.[0-9]*) echo "$v" ;; *) echo "0.0.0" ;; esac
+}
+
 build_web() {
   need go "Install Go (version in go.mod) from https://go.dev/dl/"
   step "Web server binaries"
@@ -140,7 +148,7 @@ build_macos() {
   cp "$src/icon-256.png" "$set/icon_256x256.png"
   iconutil -c icns -o "$app/Contents/Resources/Termiyou.icns" "$set"
   rm -rf "$set"
-  local short="${VERSION#v}"; [ "$short" = dev ] && short="0.0.0"
+  local short; short="$(app_version)"
   cat >"$app/Contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -183,7 +191,7 @@ build_android() {
   gomobile_setup
   step "Android: Go library (.aar)"
   mkdir -p android/app/libs
-  gomobile bind -target=android -androidapi 24 -ldflags="-s -w" -o android/app/libs/termiyou.aar ./mobile
+  gomobile bind -target=android -androidapi 24 -ldflags="-s -w -X termiyou/embedded.Version=$VERSION" -o android/app/libs/termiyou.aar ./mobile
   step "Android: APK"
   echo "sdk.dir=$ANDROID_SDK" >android/local.properties
   (
@@ -193,7 +201,7 @@ build_android() {
       gradle wrapper --gradle-version 8.9
     fi
     chmod +x ./gradlew
-    ./gradlew assembleDebug
+    ./gradlew assembleDebug "-PtermiyouVersion=$VERSION"
   )
   mkdir -p "$DIST/android"
   cp android/app/build/outputs/apk/debug/app-debug.apk "$DIST/android/termiyou-debug.apk"
@@ -206,11 +214,12 @@ build_ios() {
   need xcodegen "Install XcodeGen: brew install xcodegen"
   gomobile_setup
   step "iOS: Go framework"
-  gomobile bind -target=ios -ldflags="-s -w" -o ios/Mobile.xcframework ./mobile
+  gomobile bind -target=ios -ldflags="-s -w -X termiyou/embedded.Version=$VERSION" -o ios/Mobile.xcframework ./mobile
   step "iOS: simulator build (unsigned)"
   (cd ios && xcodegen)
   xcodebuild -project ios/Termiyou.xcodeproj -scheme Termiyou -sdk iphonesimulator \
     -destination 'generic/platform=iOS Simulator' -derivedDataPath "$DIST/ios/build" \
+    MARKETING_VERSION="$(app_version)" CURRENT_PROJECT_VERSION="$(app_version)" \
     CODE_SIGNING_ALLOWED=NO build
   echo "built $DIST/ios/build (simulator). For a device, open ios/Termiyou.xcodeproj, set your team and run."
 }

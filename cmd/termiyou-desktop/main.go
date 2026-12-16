@@ -7,11 +7,14 @@ import (
 	"flag"
 	"os"
 	"path/filepath"
+
+	"termiyou/embedded"
 )
 
 var version = "dev"
 
 func main() {
+	embedded.Version = version
 	data := flag.String("data", "", "data directory (default: Termiyou in the user config directory)")
 	flag.Parse()
 

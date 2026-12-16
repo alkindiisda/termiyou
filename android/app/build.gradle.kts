@@ -2,6 +2,13 @@ plugins {
     id("com.android.application")
 }
 
+// The release version comes from the build scripts: -PtermiyouVersion=v1.2.3.
+// versionCode is major*1000000 + minor*1000 + patch (1 for "dev" builds).
+val termiyouVersion = (findProperty("termiyouVersion") as String?)?.removePrefix("v")?.ifBlank { null } ?: "0.0.0-dev"
+val termiyouVersionCode = Regex("""^(\d+)\.(\d+)\.(\d+)""").find(termiyouVersion)?.destructured
+    ?.let { (ma, mi, pa) -> ma.toInt() * 1_000_000 + mi.toInt() * 1_000 + pa.toInt() }
+    ?.takeIf { it > 0 } ?: 1
+
 android {
     namespace = "app.termiyou"
     compileSdk = 37
@@ -9,8 +16,8 @@ android {
         applicationId = "app.termiyou"
         minSdk = 24
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = termiyouVersionCode
+        versionName = termiyouVersion
     }
     buildTypes { release { isMinifyEnabled = false } }
     compileOptions {

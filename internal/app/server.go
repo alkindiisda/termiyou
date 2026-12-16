@@ -63,6 +63,8 @@ type Config struct {
 	// administrator move the server onto an S3 bucket at run time. Only the
 	// apps' built-in server sets it. Provider must then be AppSync.Switch.
 	AppSync *AppSync
+	// Version is the build version shown in Settings ("dev" when unset).
+	Version string
 	// IAMEndpoint overrides the AWS IAM endpoint used to manage friends (tests).
 	IAMEndpoint string
 }
@@ -578,6 +580,7 @@ func (s *Server) routes() {
 		info["authRequired"] = s.live().Password != ""
 		info["user"] = a.view()
 		info["capabilities"] = s.capabilities(a)
+		info["version"] = s.version()
 		writeJSON(w, 200, info)
 	})
 	m.HandleFunc("GET /api/vault/export", func(w http.ResponseWriter, r *http.Request) {
@@ -933,4 +936,12 @@ func prepForward(v *store.Vault, f *store.Forward) error {
 		f.Label = f.Type + " " + itoa(f.BindPort)
 	}
 	return nil
+}
+
+// version is the build version, or "dev" for a build without one.
+func (s *Server) version() string {
+	if v := strings.TrimSpace(s.cfg.Version); v != "" {
+		return v
+	}
+	return "dev"
 }

@@ -110,7 +110,7 @@ function Build-Android {
 
   Step "Android: Go library (.aar)"
   New-Item -ItemType Directory -Force "android\app\libs" | Out-Null
-  Run gomobile @("bind", "-target=android", "-androidapi", "24", "-ldflags=-s -w", "-o", "android\app\libs\termiyou.aar", "./mobile")
+  Run gomobile @("bind", "-target=android", "-androidapi", "24", "-ldflags=-s -w -X termiyou/embedded.Version=$Version", "-o", "android\app\libs\termiyou.aar", "./mobile")
 
   Step "Android: APK"
   # Gradle reads the SDK location from local.properties (git-ignored).
@@ -121,7 +121,7 @@ function Build-Android {
       Need gradle "Install Gradle 8.9+ once so the wrapper can be generated, or open android\ in Android Studio."
       Run gradle @("wrapper", "--gradle-version", "8.9")
     }
-    Run .\gradlew.bat @("assembleDebug")
+    Run .\gradlew.bat @("assembleDebug", "-PtermiyouVersion=$Version")
   } finally { Pop-Location }
   $outDir = Join-Path $dist "android"
   New-Item -ItemType Directory -Force $outDir | Out-Null

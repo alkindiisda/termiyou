@@ -7,11 +7,19 @@ git clone https://github.com/alkindiisda/termiyou.git
 cd termiyou
 ```
 
-There are no prebuilt app downloads yet. Release tags publish server binaries and a Docker image only (see [docs/RELEASING.md](RELEASING.md)).
+Release tags publish the server binaries, a Docker image and the apps on the GitHub Releases page (see [docs/RELEASING.md](RELEASING.md)). Every file name carries the version:
+
+| File | Contents |
+|---|---|
+| `termiyou_v1.2.3_<os>_<arch>.tar.gz` / `.zip` | Server |
+| `termiyou-desktop_v1.2.3_windows_amd64.exe` | Windows desktop app |
+| `termiyou-desktop_v1.2.3_linux_amd64.tar.gz` | Linux desktop app |
+| `termiyou-desktop_v1.2.3_macos_universal.zip` | macOS app |
+| `termiyou-android_v1.2.3_debug.apk` | Android app (debug build) |
 
 ## Build scripts
 
-`scripts/build.sh` (Linux and macOS) and `scripts/build.ps1` (Windows) build any edition into `dist/<target>/`. Pass one or more targets. With none, they build the desktop app for the current OS. Add `--version v0.1.0` (`-Version v0.1.0` in PowerShell) to stamp a version into the binaries and the macOS bundle. The Android app keeps `versionName` from `android/app/build.gradle.kts`.
+`scripts/build.sh` (Linux and macOS) and `scripts/build.ps1` (Windows) build any edition into `dist/<target>/`. Pass one or more targets. With none, they build the desktop app for the current OS. Add `--version v0.1.0` (`-Version v0.1.0` in PowerShell) to stamp a version into every build: the binaries, the version in Settings, About, the macOS bundle, the iOS app version, and Android's `versionName` (`0.1.0`) and `versionCode` (major × 1000000 + minor × 1000 + patch). Without it the version is `dev`.
 
 | Target | Builds | Build on | Output |
 |---|---|---|---|
