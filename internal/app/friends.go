@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"crypto/rand"
-	"encoding/base32"
 	"errors"
 	"net/http"
 	"strings"
@@ -165,20 +164,15 @@ func (s *Server) iamClient(adm store.FriendAdmin) *store.IAMClient {
 	return c
 }
 
-var invitePassEnc = base32.StdEncoding.WithPadding(base32.NoPadding)
-
-// newInvitePassword returns 120 random bits as six dash separated groups.
-func newInvitePassword() (string, error) {
-	b := make([]byte, 15)
-	if _, err := rand.Read(b); err != nil {
-		return "", err
-	}
-	s := invitePassEnc.EncodeToString(b)
+// newInvitePassword returns 120 random bits as six dash separated groups of
+// four base32 characters.
+func newInvitePassword() string {
+	s := rand.Text()[:24]
 	parts := make([]string, 0, 6)
 	for i := 0; i < len(s); i += 4 {
 		parts = append(parts, s[i:i+4])
 	}
-	return strings.Join(parts, "-"), nil
+	return strings.Join(parts, "-")
 }
 
 // handleFriendInvite creates a friend's IAM user and folder and returns the
@@ -223,27 +217,25 @@ func (s *Server) handleFriendInvite(w http.ResponseWriter, r *http.Request) {
 		writeCode(w, http.StatusBadGateway, "iam", err.Error())
 		return
 	}
-	pass, err := newInvitePassword()
+	pass := newInvitePassword()
+	code, err := store.EncryptJoin(store.JoinPayload{Email: email, S3: fst, Invite: true}, pass)
 	if err == nil {
-		var code string
-		code, err = store.EncryptJoin(store.JoinPayload{Email: email, S3: fst, Invite: true}, pass)
-		if err == nil {
-			err = a.store.Update(func(v *store.Vault) error {
-				v.Friends = append(v.Friends, f)
-				return nil
-			})
-		}
-		if err == nil {
-			w.Header().Set("Cache-Control", "no-store")
-			writeJSON(w, 201, map[string]any{
-				"code": code, "password": pass,
-				"friend": friendView{ID: f.ID, Email: f.Email, Folder: f.Folder, IAMUser: f.IAMUser, CreatedAt: f.CreatedAt},
-			})
-			return
-		}
+		err = a.store.Update(func(v *store.Vault) error {
+			v.Friends = append(v.Friends, f)
+			return nil
+		})
 	}
-	_ = store.RevokeFriend(context.WithoutCancel(ctx), c, f)
-	writeError(w, err)
+	if err != nil {
+		// Do not leave a key behind that no invite or list refers to.
+		_ = store.RevokeFriend(context.WithoutCancel(ctx), c, f)
+		writeError(w, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, 201, map[string]any{
+		"code": code, "password": pass,
+		"friend": friendView{ID: f.ID, Email: f.Email, Folder: f.Folder, IAMUser: f.IAMUser, CreatedAt: f.CreatedAt},
+	})
 }
 
 // handleFriendRemove revokes a friend's access (keys, policy and IAM user)

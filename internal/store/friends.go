@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -52,7 +51,7 @@ type Friend struct {
 }
 
 var (
-	friendIDRe = regexp.MustCompile(`^[0-9a-f]{16}$`)
+	friendIDRe = regexp.MustCompile(`^[a-z2-7]{16}$`)
 	arnRe      = regexp.MustCompile(`^arn:aws[a-z-]*:iam::[0-9]{12}:policy/[A-Za-z0-9+=,.@_/-]{1,512}$`)
 )
 
@@ -115,13 +114,8 @@ func FriendPolicy(bucket, folder string) string {
 	return string(b)
 }
 
-func newFriendID() (string, error) {
-	b := make([]byte, 8)
-	if _, err := rand.Read(b); err != nil {
-		return "", err
-	}
-	return hex.EncodeToString(b), nil
-}
+// newFriendID returns 80 random bits as 16 lower-case base32 characters.
+func newFriendID() string { return strings.ToLower(rand.Text()[:16]) }
 
 // ProvisionFriend creates the IAM user, folder policy and access key for a
 // friend of the bucket in admin. It returns the friend record and the bucket
@@ -131,10 +125,7 @@ func ProvisionFriend(ctx context.Context, c *IAMClient, admin S3Settings, email,
 	if err := ValidateEmail(email); err != nil {
 		return Friend{}, S3Settings{}, err
 	}
-	id, err := newFriendID()
-	if err != nil {
-		return Friend{}, S3Settings{}, err
-	}
+	id := newFriendID()
 	f := Friend{ID: id, Email: email, Folder: FriendFolder(admin.Prefix, id),
 		IAMUser: "termiyou-friend-" + id, CreatedAt: time.Now().UTC()}
 	fail := func(step string, err error) (Friend, S3Settings, error) {

@@ -47,9 +47,6 @@ func iamNotFound(err error) bool {
 }
 
 func (c *IAMClient) call(ctx context.Context, action string, params url.Values, out any) error {
-	if params == nil {
-		params = url.Values{}
-	}
 	params.Set("Action", action)
 	params.Set("Version", iamVersion)
 	body := []byte(params.Encode())

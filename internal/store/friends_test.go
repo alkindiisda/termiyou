@@ -422,7 +422,7 @@ func TestInviteJoinCode(t *testing.T) {
 
 func TestDeleteFriendDataErrors(t *testing.T) {
 	ctx := context.Background()
-	f := Friend{ID: "0123456789abcdef", Folder: "termiyou/people/0123456789abcdef/"}
+	f := Friend{ID: "abcdefghijklmnop", Folder: "termiyou/people/abcdefghijklmnop/"}
 	for _, failOn := range []string{"GET", "DELETE"} {
 		failOn := failOn
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -430,12 +430,97 @@ func TestDeleteFriendDataErrors(t *testing.T) {
 				w.WriteHeader(500)
 				return
 			}
-			fmt.Fprint(w, `<ListBucketResult><Contents><Key>termiyou/people/0123456789abcdef/users.json</Key></Contents><Contents><Key>other/x</Key></Contents></ListBucketResult>`)
+			fmt.Fprint(w, `<ListBucketResult><Contents><Key>termiyou/people/abcdefghijklmnop/users.json</Key></Contents><Contents><Key>other/x</Key></Contents></ListBucketResult>`)
 		}))
 		p := &S3Provider{Base: S3Backend{Bucket: "bkt", Region: "us-east-1", Endpoint: srv.URL, PathStyle: true, AccessKey: "a", SecretKey: "s"}, Prefix: "termiyou/"}
 		if err := DeleteFriendData(ctx, p, f); err == nil {
 			t.Errorf("%s failure must be reported", failOn)
 		}
 		srv.Close()
+	}
+}
+
+// rtFunc is an http.RoundTripper made of a function.
+type rtFunc func(*http.Request) (*http.Response, error)
+
+func (f rtFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// errReader fails every read.
+type errReader struct{}
+
+func (errReader) Read([]byte) (int, error) { return 0, errors.New("connection reset") }
+func (errReader) Close() error             { return nil }
+
+func TestIAMClientDefaultsAndReadErrors(t *testing.T) {
+	ctx := context.Background()
+	var got *http.Request
+	c := &IAMClient{AccessKey: "a", SecretKey: "s", Client: &http.Client{Transport: rtFunc(func(r *http.Request) (*http.Response, error) {
+		got = r
+		return &http.Response{StatusCode: 200, Body: errReader{}, Header: http.Header{}}, nil
+	})}}
+	if _, err := c.ListUserNames(ctx, "/"); err == nil || !strings.Contains(err.Error(), "connection reset") {
+		t.Fatalf("body read error: %v", err)
+	}
+	if got == nil || got.URL.String() != "https://iam.amazonaws.com/" || !strings.Contains(got.Header.Get("Authorization"), "/us-east-1/iam/aws4_request") {
+		t.Fatalf("default endpoint and signing: %v", got)
+	}
+}
+
+func TestSignV4EmptyPath(t *testing.T) {
+	req, _ := http.NewRequest(http.MethodGet, "https://example.com", nil)
+	req.URL.Path = ""
+	signV4(req, nil, sigCreds{"AK", "SK", "tok"}, "eu-west-1", "s3")
+	a := req.Header.Get("Authorization")
+	if !strings.HasPrefix(a, "AWS4-HMAC-SHA256 Credential=AK/") || !strings.Contains(a, "/eu-west-1/s3/aws4_request") ||
+		!strings.Contains(a, "x-amz-security-token") || req.Header.Get("x-amz-security-token") != "tok" {
+		t.Fatalf("signature: %s", a)
+	}
+	// The empty path is signed as "/", like any other root request.
+	root, _ := http.NewRequest(http.MethodGet, "https://example.com/", nil)
+	root.Header.Set("x-amz-date", req.Header.Get("x-amz-date"))
+	signV4(root, nil, sigCreds{"AK", "SK", "tok"}, "eu-west-1", "s3")
+	if root.Header.Get("x-amz-date") == req.Header.Get("x-amz-date") && root.Header.Get("Authorization") != a {
+		t.Fatal("an empty path must be signed as /")
+	}
+}
+
+func TestNoLegacyBackend(t *testing.T) {
+	ctx := context.Background()
+	b := (&S3Provider{Prefix: "x/"}).Legacy()
+	if _, err := b.Load(ctx); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("load: %v", err)
+	}
+	if err := b.Save(ctx, []byte("x")); err == nil {
+		t.Fatal("save must be refused")
+	}
+	if err := b.(interface{ Delete(context.Context) error }).Delete(ctx); err != nil {
+		t.Fatalf("delete: %v", err)
+	}
+	if b.Describe() != "none" {
+		t.Fatalf("describe: %s", b.Describe())
+	}
+}
+
+func TestDeleteFriendDataSkipsOtherKeys(t *testing.T) {
+	var deleted []string
+	var mu sync.Mutex
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodDelete {
+			mu.Lock()
+			deleted = append(deleted, r.URL.Path)
+			mu.Unlock()
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		fmt.Fprint(w, `<ListBucketResult><Contents><Key>termiyou/people/abcdefghijklmnop/users.json</Key></Contents><Contents><Key>other/x</Key></Contents></ListBucketResult>`)
+	}))
+	defer srv.Close()
+	p := &S3Provider{Base: S3Backend{Bucket: "bkt", Region: "us-east-1", Endpoint: srv.URL, PathStyle: true, AccessKey: "a", SecretKey: "s"}, Prefix: "termiyou/"}
+	f := Friend{ID: "abcdefghijklmnop", Folder: "termiyou/people/abcdefghijklmnop/"}
+	if err := DeleteFriendData(context.Background(), p, f); err != nil {
+		t.Fatal(err)
+	}
+	if len(deleted) != 1 || deleted[0] != "/bkt/termiyou/people/abcdefghijklmnop/users.json" {
+		t.Fatalf("deleted: %v", deleted)
 	}
 }

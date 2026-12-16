@@ -124,8 +124,9 @@ type guardS3 struct {
 	iam    *friendsIAM
 	mu     sync.Mutex
 	denied []string
-	// fail answers 500 to matching requests (method, object key or list prefix).
-	fail func(method, target string) bool
+	// fail answers matching requests (method, object key or "?"+list prefix)
+	// with the returned status; 0 lets them through.
+	fail func(method, target string) int
 }
 
 var credRe = regexp.MustCompile(`Credential=([^/]+)/`)
@@ -139,8 +140,8 @@ func (g *guardS3) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if target == "" {
 			target = "?" + r.URL.Query().Get("prefix")
 		}
-		if fail(r.Method, target) {
-			w.WriteHeader(http.StatusInternalServerError)
+		if code := fail(r.Method, target); code != 0 {
+			w.WriteHeader(code)
 			return
 		}
 	}
@@ -519,11 +520,11 @@ func TestFriendsGuards(t *testing.T) {
 }
 
 func TestInvitePasswordAndMask(t *testing.T) {
-	p, err := newInvitePassword()
-	if err != nil || len(p) != 29 || strings.Count(p, "-") != 5 {
-		t.Fatalf("password: %q %v", p, err)
+	p := newInvitePassword()
+	if len(p) != 29 || strings.Count(p, "-") != 5 {
+		t.Fatalf("password: %q", p)
 	}
-	q, _ := newInvitePassword()
+	q := newInvitePassword()
 	if p == q {
 		t.Fatal("passwords must differ")
 	}
@@ -532,7 +533,7 @@ func TestInvitePasswordAndMask(t *testing.T) {
 	}
 }
 
-func (g *guardS3) setFail(f func(method, target string) bool) {
+func (g *guardS3) setFail(f func(method, target string) int) {
 	g.mu.Lock()
 	g.fail = f
 	g.mu.Unlock()
@@ -566,12 +567,12 @@ func TestFriendsStorageFailures(t *testing.T) {
 
 	// The folder cannot be checked for existing data.
 	code, pass, folder, _ := invite("f1@example.com")
-	w.guard.setFail(func(m, k string) bool { return m == "GET" && k == folder+"users.json" })
+	w.guard.setFail(func(m, k string) int { return status500(m == "GET" && k == folder+"users.json") })
 	if c, res := join(code, pass); c != 502 {
 		t.Fatalf("index read failure: %d %v", c, res)
 	}
 	// The accounts of a used device cannot be copied into the folder.
-	w.guard.setFail(func(m, k string) bool { return m == "PUT" && strings.HasPrefix(k, folder+"users") })
+	w.guard.setFail(func(m, k string) int { return status500(m == "PUT" && strings.HasPrefix(k, folder+"users")) })
 	d := w.device(t, "")
 	d.c = d.signup("f1@example.com", bobKey)
 	if c := d.do("POST", "/api/sync/join", map[string]string{"code": code, "key": pass, "mode": "remote"}, &out); c != 502 || out["code"] != "copy" {
@@ -581,9 +582,118 @@ func TestFriendsStorageFailures(t *testing.T) {
 
 	// Removing with data: the key is revoked even when the folder cannot be listed.
 	_, _, folder2, id2 := invite("f2@example.com")
-	w.guard.setFail(func(m, k string) bool { return k == "?"+folder2 })
+	w.guard.setFail(func(m, k string) int { return status500(k == "?"+folder2) })
 	if c := a.do("DELETE", "/api/sync/friends/"+id2+"?data=1", nil, &out); c != 502 || !strings.Contains(fmt.Sprint(out["error"]), "key is revoked") {
 		t.Fatalf("data delete failure: %d %v", c, out)
 	}
 	w.guard.setFail(nil)
+}
+
+func status500(fail bool) int {
+	if fail {
+		return http.StatusInternalServerError
+	}
+	return 0
+}
+
+func TestFriendsMoreFailures(t *testing.T) {
+	w := newFriendsWorld(t)
+	a := w.device(t, w.iamURL)
+	a.c = a.signup(adminName, unlockKey)
+	var out map[string]any
+
+	// Every friends route needs sync on.
+	for _, rq := range []struct{ m, p string }{
+		{"POST", "/api/sync/friends/iam"}, {"POST", "/api/sync/friends"}, {"DELETE", "/api/sync/friends/abcdefghijklmnop"},
+	} {
+		if c := a.do(rq.m, rq.p, map[string]string{}, &out); c != 409 || out["code"] != "disabled" {
+			t.Fatalf("%s %s with sync off: %d %v", rq.m, rq.p, c, out)
+		}
+	}
+	a.do("POST", "/api/sync/enable", w.settings(), nil)
+	a.c, _, _ = a.login(adminName, unlockKey)
+	vault := "termiyou/users/" + adminName + "/vault.json"
+	saveFails := func(on bool) {
+		w.guard.setFail(func(m, k string) int { return status500(on && m == "PUT" && k == vault) })
+	}
+
+	// The vault cannot be saved: nothing is kept and no key is left behind.
+	saveFails(true)
+	if c := a.do("POST", "/api/sync/friends/iam", iamCreds(), &out); c != 500 {
+		t.Fatalf("save IAM with a failing vault: %d %v", c, out)
+	}
+	saveFails(false)
+	a.do("POST", "/api/sync/friends/iam", iamCreds(), nil)
+	saveFails(true)
+	if c := a.do("POST", "/api/sync/friends", map[string]string{"email": "z@example.com"}, &out); c != 500 {
+		t.Fatalf("invite with a failing vault: %d %v", c, out)
+	}
+	if w.iam.count() != 0 {
+		t.Fatal("a failed invite must not leave an IAM user")
+	}
+	if c := a.do("DELETE", "/api/sync/friends/iam", nil, &out); c != 500 {
+		t.Fatalf("clear IAM with a failing vault: %d", c)
+	}
+	saveFails(false)
+	var inv struct {
+		Code, Password string
+		Friend         friendView
+	}
+	if c := a.do("POST", "/api/sync/friends", map[string]string{"email": "z@example.com"}, &inv); c != 201 {
+		t.Fatalf("invite: %d", c)
+	}
+	saveFails(true)
+	if c := a.do("DELETE", "/api/sync/friends/"+inv.Friend.ID, nil, &out); c != 500 {
+		t.Fatalf("remove with a failing vault: %d", c)
+	}
+	saveFails(false)
+	// That friend's key is revoked now; the next steps use a new invite.
+	if c := a.do("POST", "/api/sync/friends", map[string]string{"email": "z2@example.com"}, &inv); c != 201 {
+		t.Fatalf("second invite: %d", c)
+	}
+
+	// The folder was filled by another device between the check and the copy.
+	w.guard.setFail(func(m, k string) int {
+		if m == "PUT" && strings.HasPrefix(k, inv.Friend.Folder+"users") {
+			return http.StatusPreconditionFailed
+		}
+		return 0
+	})
+	d := w.device(t, "")
+	d.c = d.signup("z2@example.com", bobKey)
+	if c := d.do("POST", "/api/sync/join", map[string]string{"code": inv.Code, "key": inv.Password, "mode": "remote"}, &out); c != 409 || out["code"] != "remote-has-data" {
+		t.Fatalf("race: %d %v", c, out)
+	}
+	w.guard.setFail(nil)
+
+	// The sync settings cannot be saved on the friend's device.
+	g := w.device(t, "")
+	if err := os.Mkdir(filepath.Join(g.root, "sync.json"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if c, res := bcall(t, browser(t), "POST", g.ts.URL+"/api/sync/join", map[string]string{"code": inv.Code, "key": inv.Password, "mode": "remote"}); c != 500 {
+		t.Fatalf("sync file failure: %d %v", c, res)
+	}
+
+	// At most maxFriends friends.
+	acct := a.account(adminName)
+	_ = acct.store.Update(func(v *store.Vault) error {
+		for len(v.Friends) < maxFriends {
+			v.Friends = append(v.Friends, store.Friend{ID: fmt.Sprintf("f%d", len(v.Friends)), Email: fmt.Sprintf("u%d@example.com", len(v.Friends))})
+		}
+		return nil
+	})
+	if c := a.do("POST", "/api/sync/friends", map[string]string{"email": "late@example.com"}, &out); c != 409 || !strings.Contains(fmt.Sprint(out["error"]), "too many") {
+		t.Fatalf("limit: %d %v", c, out)
+	}
+	// Removing one friend keeps the others.
+	var left map[string]any
+	if c := a.do("DELETE", "/api/sync/friends/"+inv.Friend.ID, nil, &left); c != 200 || len(left["friends"].([]any)) != maxFriends-1 {
+		t.Fatalf("remove one of many: %d", c)
+	}
+	for _, x := range left["friends"].([]any) {
+		if x.(map[string]any)["id"] == inv.Friend.ID {
+			t.Fatal("the removed friend is still listed")
+		}
+	}
 }
