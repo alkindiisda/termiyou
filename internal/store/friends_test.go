@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -50,7 +51,7 @@ func (f *fakeIAM) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.calls = append(f.calls, act)
 	iamErr := func(status int, code, msg string) {
 		w.WriteHeader(status)
-		fmt.Fprintf(w, `<ErrorResponse><Error><Code>%s</Code><Message>%s</Message></Error></ErrorResponse>`, code, msg)
+		fmt.Fprintf(w, `<ErrorResponse><Error><Code>%s</Code><Message>%s</Message></Error></ErrorResponse>`, html.EscapeString(code), html.EscapeString(msg))
 	}
 	if f.denied {
 		iamErr(403, "AccessDenied", "not allowed")
@@ -75,7 +76,7 @@ func (f *fakeIAM) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		var b strings.Builder
 		for n, x := range f.users {
 			if strings.HasPrefix(x.path, r.PostForm.Get("PathPrefix")) {
-				b.WriteString("<member><UserName>" + n + "</UserName></member>")
+				b.WriteString("<member><UserName>" + html.EscapeString(n) + "</UserName></member>")
 			}
 		}
 		fmt.Fprintf(w, `<ListUsersResponse><ListUsersResult><Users>%s</Users><IsTruncated>false</IsTruncated></ListUsersResult></ListUsersResponse>`, b.String())
@@ -96,13 +97,13 @@ func (f *fakeIAM) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			f.nextID++
 			id := fmt.Sprintf("AKIAFRIEND%04d", f.nextID)
 			u.keys = append(u.keys, id)
-			fmt.Fprintf(w, `<CreateAccessKeyResponse><CreateAccessKeyResult><AccessKey><AccessKeyId>%s</AccessKeyId><SecretAccessKey>secret-%s</SecretAccessKey></AccessKey></CreateAccessKeyResult></CreateAccessKeyResponse>`, id, id)
+			fmt.Fprintf(w, `<CreateAccessKeyResponse><CreateAccessKeyResult><AccessKey><AccessKeyId>%s</AccessKeyId><SecretAccessKey>secret-%s</SecretAccessKey></AccessKey></CreateAccessKeyResult></CreateAccessKeyResponse>`, html.EscapeString(id), html.EscapeString(id))
 		}
 	case "ListAccessKeys":
 		if needUser() {
 			var b strings.Builder
 			for _, k := range u.keys {
-				b.WriteString("<member><AccessKeyId>" + k + "</AccessKeyId></member>")
+				b.WriteString("<member><AccessKeyId>" + html.EscapeString(k) + "</AccessKeyId></member>")
 			}
 			fmt.Fprintf(w, `<ListAccessKeysResponse><ListAccessKeysResult><AccessKeyMetadata>%s</AccessKeyMetadata></ListAccessKeysResult></ListAccessKeysResponse>`, b.String())
 		}
@@ -416,5 +417,25 @@ func TestInviteJoinCode(t *testing.T) {
 	}
 	if _, err := DecryptJoin(code, "wrong"); !errors.Is(err, ErrBadJoinKey) {
 		t.Fatalf("wrong password: %v", err)
+	}
+}
+
+func TestDeleteFriendDataErrors(t *testing.T) {
+	ctx := context.Background()
+	f := Friend{ID: "0123456789abcdef", Folder: "termiyou/people/0123456789abcdef/"}
+	for _, failOn := range []string{"GET", "DELETE"} {
+		failOn := failOn
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == failOn {
+				w.WriteHeader(500)
+				return
+			}
+			fmt.Fprint(w, `<ListBucketResult><Contents><Key>termiyou/people/0123456789abcdef/users.json</Key></Contents><Contents><Key>other/x</Key></Contents></ListBucketResult>`)
+		}))
+		p := &S3Provider{Base: S3Backend{Bucket: "bkt", Region: "us-east-1", Endpoint: srv.URL, PathStyle: true, AccessKey: "a", SecretKey: "s"}, Prefix: "termiyou/"}
+		if err := DeleteFriendData(ctx, p, f); err == nil {
+			t.Errorf("%s failure must be reported", failOn)
+		}
+		srv.Close()
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"html"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -44,7 +45,7 @@ func (f *friendsIAM) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer f.mu.Unlock()
 	fail := func(status int, code string) {
 		w.WriteHeader(status)
-		fmt.Fprintf(w, "<ErrorResponse><Error><Code>%s</Code><Message>%s</Message></Error></ErrorResponse>", code, act)
+		fmt.Fprintf(w, "<ErrorResponse><Error><Code>%s</Code><Message>%s</Message></Error></ErrorResponse>", html.EscapeString(code), html.EscapeString(act))
 	}
 	if !strings.Contains(r.Header.Get("Authorization"), "Credential="+friendsIAMKey+"/") {
 		fail(403, "InvalidClientTokenId")
@@ -72,11 +73,11 @@ func (f *friendsIAM) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.n++
 		k := fmt.Sprintf("AKIAFRIEND%04d", f.n)
 		u.keys = append(u.keys, k)
-		fmt.Fprintf(w, "<CreateAccessKeyResponse><CreateAccessKeyResult><AccessKey><AccessKeyId>%s</AccessKeyId><SecretAccessKey>sk-%s</SecretAccessKey></AccessKey></CreateAccessKeyResult></CreateAccessKeyResponse>", k, k)
+		fmt.Fprintf(w, "<CreateAccessKeyResponse><CreateAccessKeyResult><AccessKey><AccessKeyId>%s</AccessKeyId><SecretAccessKey>sk-%s</SecretAccessKey></AccessKey></CreateAccessKeyResult></CreateAccessKeyResponse>", html.EscapeString(k), html.EscapeString(k))
 	case "ListAccessKeys":
 		var b strings.Builder
 		for _, k := range u.keys {
-			b.WriteString("<member><AccessKeyId>" + k + "</AccessKeyId></member>")
+			b.WriteString("<member><AccessKeyId>" + html.EscapeString(k) + "</AccessKeyId></member>")
 		}
 		fmt.Fprintf(w, "<ListAccessKeysResponse><ListAccessKeysResult><AccessKeyMetadata>%s</AccessKeyMetadata></ListAccessKeysResult></ListAccessKeysResponse>", b.String())
 	case "DeleteAccessKey":
@@ -123,11 +124,26 @@ type guardS3 struct {
 	iam    *friendsIAM
 	mu     sync.Mutex
 	denied []string
+	// fail answers 500 to matching requests (method, object key or list prefix).
+	fail func(method, target string) bool
 }
 
 var credRe = regexp.MustCompile(`Credential=([^/]+)/`)
 
 func (g *guardS3) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	g.mu.Lock()
+	fail := g.fail
+	g.mu.Unlock()
+	if fail != nil {
+		target := strings.TrimPrefix(r.URL.Path, "/bkt/")
+		if target == "" {
+			target = "?" + r.URL.Query().Get("prefix")
+		}
+		if fail(r.Method, target) {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+	}
 	m := credRe.FindStringSubmatch(r.Header.Get("Authorization"))
 	if m != nil && strings.HasPrefix(m[1], "AKIAFRIEND") {
 		folder := g.iam.folderOf(m[1])
@@ -514,4 +530,60 @@ func TestInvitePasswordAndMask(t *testing.T) {
 	if maskKey("AB") != "****" || maskKey("AKIA1234") != "****1234" {
 		t.Fatal("maskKey")
 	}
+}
+
+func (g *guardS3) setFail(f func(method, target string) bool) {
+	g.mu.Lock()
+	g.fail = f
+	g.mu.Unlock()
+}
+
+func TestFriendsStorageFailures(t *testing.T) {
+	w := newFriendsWorld(t)
+	a := w.device(t, w.iamURL)
+	a.c = a.signup(adminName, unlockKey)
+	var out map[string]any
+	if c := a.do("DELETE", "/api/sync/friends/iam", nil, &out); c != 409 {
+		t.Fatalf("clear IAM with sync off: %d", c)
+	}
+	a.do("POST", "/api/sync/enable", w.settings(), nil)
+	a.c, _, _ = a.login(adminName, unlockKey)
+	a.do("POST", "/api/sync/friends/iam", iamCreds(), nil)
+	invite := func(email string) (code, pass, folder, id string) {
+		var inv struct {
+			Code, Password string
+			Friend         friendView
+		}
+		if c := a.do("POST", "/api/sync/friends", map[string]string{"email": email}, &inv); c != 201 {
+			t.Fatalf("invite %s: %d", email, c)
+		}
+		return inv.Code, inv.Password, inv.Friend.Folder, inv.Friend.ID
+	}
+	join := func(code, pass string) (int, map[string]any) {
+		g := w.device(t, "")
+		return bcall(t, browser(t), "POST", g.ts.URL+"/api/sync/join", map[string]string{"code": code, "key": pass, "mode": "remote"})
+	}
+
+	// The folder cannot be checked for existing data.
+	code, pass, folder, _ := invite("f1@example.com")
+	w.guard.setFail(func(m, k string) bool { return m == "GET" && k == folder+"users.json" })
+	if c, res := join(code, pass); c != 502 {
+		t.Fatalf("index read failure: %d %v", c, res)
+	}
+	// The accounts of a used device cannot be copied into the folder.
+	w.guard.setFail(func(m, k string) bool { return m == "PUT" && strings.HasPrefix(k, folder+"users") })
+	d := w.device(t, "")
+	d.c = d.signup("f1@example.com", bobKey)
+	if c := d.do("POST", "/api/sync/join", map[string]string{"code": code, "key": pass, "mode": "remote"}, &out); c != 502 || out["code"] != "copy" {
+		t.Fatalf("copy failure: %d %v", c, out)
+	}
+	w.guard.setFail(nil)
+
+	// Removing with data: the key is revoked even when the folder cannot be listed.
+	_, _, folder2, id2 := invite("f2@example.com")
+	w.guard.setFail(func(m, k string) bool { return k == "?"+folder2 })
+	if c := a.do("DELETE", "/api/sync/friends/"+id2+"?data=1", nil, &out); c != 502 || !strings.Contains(fmt.Sprint(out["error"]), "key is revoked") {
+		t.Fatalf("data delete failure: %d %v", c, out)
+	}
+	w.guard.setFail(nil)
 }
