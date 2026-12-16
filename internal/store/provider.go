@@ -162,6 +162,11 @@ type S3Provider struct {
 	Base      S3Backend
 	Prefix    string // e.g. "termiyou/"; normalised to end with '/' unless empty
 	LegacyKey string // object key of the single-user vault
+	// Account limits the provider to one account's folder,
+	// <prefix>users/<Account>/, for a key that cannot reach the rest of the
+	// bucket. The account list is then <prefix>users/<Account>/account.json,
+	// holding that account only, instead of the shared <prefix>users.json.
+	Account string
 
 	capsOnce sync.Once
 }
@@ -223,7 +228,17 @@ func (p *S3Provider) Describe() string {
 	return fmt.Sprintf("s3://%s/%s", p.Base.Bucket, p.prefix())
 }
 
-func (p *S3Provider) Index() Backend { return p.backend(p.prefix() + "users.json") }
+// Index is the account list: the shared users.json, or the one-account list
+// in the folder of a provider limited to one account.
+func (p *S3Provider) Index() Backend {
+	if p.Account != "" {
+		return p.backend(p.accountFolder() + "account.json")
+	}
+	return p.backend(p.prefix() + "users.json")
+}
+
+// accountFolder is <prefix>users/<Account>/.
+func (p *S3Provider) accountFolder() string { return p.prefix() + "users/" + p.Account + "/" }
 
 func (p *S3Provider) Vault(id string) Backend {
 	if validUserID(id) != nil {

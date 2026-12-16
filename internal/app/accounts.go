@@ -14,7 +14,31 @@ import (
 const badLoginMsg = "wrong email or key"
 
 func (s *Server) signupOpen(count int) bool {
-	return !s.live().SignupClosed && (s.live().MaxUsers <= 0 || count < s.live().MaxUsers)
+	limit := s.maxUsers()
+	return !s.live().SignupClosed && (limit <= 0 || count < limit)
+}
+
+// sharedMaxUsers is the account limit of an app synced with a whole bucket,
+// the same default as a server (TERMIYOU_MAX_USERS).
+const sharedMaxUsers = 100
+
+// maxUsers is the account limit in effect. An app synced with a whole bucket
+// works like a server on it, so its one-owner limit no longer applies; a key
+// limited to one account's folder holds exactly that account.
+func (s *Server) maxUsers() int {
+	limit := s.live().MaxUsers
+	if s.live().AppSync == nil {
+		return limit
+	}
+	if st := s.syncSettings(); st != nil {
+		if st.Account != "" {
+			return 1
+		}
+		if limit > 0 && limit < sharedMaxUsers {
+			return sharedMaxUsers
+		}
+	}
+	return limit
 }
 
 func (s *Server) handleAuthStatus(w http.ResponseWriter, r *http.Request) {
@@ -108,11 +132,21 @@ func (s *Server) handleSignup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// A key limited to one account's folder can only hold that account, with
+	// the id the bucket owner gave it.
+	id := ""
+	if st := s.syncSettings(); st != nil && st.Account != "" {
+		if name != st.Account {
+			writeCode(w, http.StatusForbidden, "folderaccount", "this device syncs the account of "+st.Account+"; sign up with that email")
+			return
+		}
+		id = st.AccountID
+	}
 	role := store.RoleUser
 	if first {
 		role = store.RoleAdmin
 	}
-	u, err := s.index.Create(name, role)
+	u, err := s.index.CreateWithID(id, name, role)
 	if err != nil {
 		if errors.Is(err, store.ErrUserExists) {
 			writeCode(w, http.StatusConflict, "exists", err.Error())

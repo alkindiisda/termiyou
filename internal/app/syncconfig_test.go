@@ -334,17 +334,24 @@ func TestAppSyncRefusesNonEmptyBucketAndNonAdmin(t *testing.T) {
 		t.Fatalf("non-admin enable: %d", c)
 	}
 
-	// A bucket that already holds accounts must be joined, not overwritten.
+	// A bucket that already holds accounts is never overwritten: another app
+	// joins it like a server and adds its own account, but an email that is
+	// already there must be joined with a code (merge).
 	if c := a.do("POST", "/api/sync/enable", settingsFor(prov), nil); c != 200 {
 		t.Fatalf("first enable: %d", c)
 	}
 	other := newAppSyncServer(t)
 	other.c = other.signup("someone@example.com", "someone-long-key-1")
 	var out map[string]any
-	if c := other.do("POST", "/api/sync/enable", settingsFor(prov), &out); c != 409 || out["code"] != "remote-has-data" {
+	if c := other.do("POST", "/api/sync/enable", settingsFor(prov), &out); c != 200 || out["joined"] != true {
 		t.Fatalf("enable on a used bucket: %d %v", c, out)
 	}
-	if c := other.do("POST", "/api/sync/join", map[string]string{"code": "x", "key": "y", "mode": "remote"}, &out); c != 400 {
+	same := newAppSyncServer(t)
+	same.c = same.signup(adminName, "another-long-key-1")
+	if c := same.do("POST", "/api/sync/enable", settingsFor(prov), &out); c != 409 || out["code"] != "remote-has-data" {
+		t.Fatalf("enable with an email already in the bucket: %d %v", c, out)
+	}
+	if c := same.do("POST", "/api/sync/join", map[string]string{"code": "x", "key": "y", "mode": "remote"}, &out); c != 400 {
 		t.Fatalf("join with garbage: %d %v", c, out)
 	}
 }

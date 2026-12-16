@@ -238,7 +238,12 @@ func newUserID() (string, error) {
 
 // Create adds an account. The email is normalised and validated; emails are
 // unique case-insensitively.
-func (ix *Index) Create(email, role string) (User, error) {
+// Create adds an account with a new id.
+func (ix *Index) Create(email, role string) (User, error) { return ix.CreateWithID("", email, role) }
+
+// CreateWithID adds an account with the given id (a new one when empty), so
+// an account can keep the id it has in another account list.
+func (ix *Index) CreateWithID(id, email, role string) (User, error) {
 	name := NormalizeEmail(email)
 	if err := ValidateEmail(name); err != nil {
 		return User{}, err
@@ -246,14 +251,16 @@ func (ix *Index) Create(email, role string) (User, error) {
 	if role != RoleAdmin && role != RoleUser {
 		return User{}, ErrBadRole
 	}
-	id, err := newUserID()
-	if err != nil {
-		return User{}, err
+	if id == "" {
+		var err error
+		if id, err = newUserID(); err != nil {
+			return User{}, err
+		}
 	}
 	u := User{ID: id, Email: name, Role: role, CreatedAt: time.Now().UTC()}
-	err = ix.mutate(func(cur []User) ([]User, error) {
+	err := ix.mutate(func(cur []User) ([]User, error) {
 		for _, x := range cur {
-			if x.Email == name {
+			if x.Email == name || x.ID == id {
 				return nil, ErrUserExists
 			}
 		}

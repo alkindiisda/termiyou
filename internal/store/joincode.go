@@ -124,5 +124,9 @@ func DecryptJoin(code, key string) (JoinPayload, error) {
 	if ValidateEmail(p.Email) != nil {
 		return JoinPayload{}, ErrBadJoinCode
 	}
+	// A key limited to one account's folder belongs to that account only.
+	if (p.S3.Account != "" && p.S3.Account != p.Email) || (p.Invite && p.S3.Account == "") {
+		return JoinPayload{}, ErrBadJoinCode
+	}
 	return p, nil
 }
