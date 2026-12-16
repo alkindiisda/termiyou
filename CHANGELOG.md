@@ -5,6 +5,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-16
+
 ### Added
 
 - An app synced with a bucket works like a server on it: the same users.json and users/<email>/ layout, sign-up, login and administrator rules. Turning on sync with a bucket that already has accounts adds this device's account to them, and the one-account limit of the apps no longer applies there.
