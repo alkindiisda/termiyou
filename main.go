@@ -146,6 +146,7 @@ func setup(args []string, stdout io.Writer) (*http.Server, error) {
 	}
 
 	cfg := app.Config{
+		Version:             version,
 		Provider:            provider,
 		RecordingsDir:       recordingsDir,
 		LegacyRecordingsDir: legacyRec,

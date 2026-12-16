@@ -5,6 +5,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- Release files of the apps carry the version, like the server archives: `termiyou-desktop_v1.2.3_windows_amd64.exe`, `termiyou-desktop_v1.2.3_linux_amd64.tar.gz`, `termiyou-desktop_v1.2.3_macos_universal.zip`, `termiyou-android_v1.2.3_debug.apk`.
+- The build version is stamped into the apps (Android `versionName` and `versionCode`, iOS app version, macOS bundle) and shown in Settings, About.
+
 ## [0.1.0] - 2026-12-15
 
 First release. Early version: the Android and iOS apps are not yet tested on devices.

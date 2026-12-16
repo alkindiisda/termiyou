@@ -941,6 +941,8 @@ function renderSettings() {
       ${row('Recovery code', 'Create a new recovery code. The old one stops working.', `<button class="btn sm" data-act="regen-recovery">${ic('refresh', 14)}New code</button>`)}
       ${row('Log out', 'Ends your session in this browser. Your key is asked again at the next login.', `<button class="btn sm danger" data-act="logout">${ic('logout', 14)}Log out</button>`)}</div>
     ${isAdmin() ? renderUsers() : ''}
+    <div class="section-title">About</div><div class="card-s">
+      ${row('Version', 'The Termiyou build running here.', `<span class="mono">${esc(S.info.version || 'dev')}</span>`)}</div>
   </div>`;
 }
 async function saveSetting(el) {

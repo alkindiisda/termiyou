@@ -25,6 +25,11 @@ import (
 	"termiyou/web"
 )
 
+// Version is the app version shown in Settings. The desktop app sets it from
+// its own build version; the mobile builds set it with
+// -ldflags "-X termiyou/embedded.Version=v1.2.3".
+var Version = "dev"
+
 const (
 	launchPath   = "/__launch"
 	launchCookie = "termiyou_launch"
@@ -101,6 +106,7 @@ func newServer(dataDir string, local *store.FileProvider) (*app.Server, error) {
 			},
 			LegacyRecordingsDir: filepath.Join(dataDir, "recordings"),
 			MaxUsers:            1, // a standalone app has one owner
+			Version:             Version,
 			AppSync:             as,
 		}
 	}

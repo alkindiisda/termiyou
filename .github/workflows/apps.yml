@@ -2,6 +2,8 @@ name: Apps
 
 # Builds the standalone apps with the same scripts used locally
 # (scripts/build.ps1 on Windows, scripts/build.sh on Linux and macOS).
+# Every file carries the version (the tag, or the branch for a manual run),
+# like the server archives: termiyou-desktop_v1.2.3_windows_amd64.exe.
 on:
   push:
     tags: ["v*"]
@@ -20,10 +22,14 @@ jobs:
           go-version-file: go.mod
       - run: ./scripts/build.ps1 windows -Version "${{ github.ref_name }}"
         shell: pwsh
+      - run: |
+          $ver = $env:GITHUB_REF_NAME -replace '/', '-'
+          Move-Item dist/windows/termiyou-desktop.exe "dist/windows/termiyou-desktop_${ver}_windows_amd64.exe"
+        shell: pwsh
       - uses: actions/upload-artifact@v7
         with:
           name: desktop-windows-amd64
-          path: dist/windows/*
+          path: dist/windows/termiyou-desktop_*_windows_amd64.exe
 
   linux:
     runs-on: ubuntu-22.04
@@ -35,11 +41,11 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y build-essential pkg-config libgtk-3-dev libwebkit2gtk-4.0-dev
       - run: bash scripts/build.sh linux --version "${{ github.ref_name }}"
       # A tarball keeps the executable bit, which artifact uploads drop.
-      - run: tar -czf dist/termiyou-desktop-linux-amd64.tar.gz -C dist/linux .
+      - run: tar -czf "dist/termiyou-desktop_${GITHUB_REF_NAME//\//-}_linux_amd64.tar.gz" -C dist/linux .
       - uses: actions/upload-artifact@v7
         with:
           name: desktop-linux-amd64
-          path: dist/termiyou-desktop-linux-amd64.tar.gz
+          path: dist/termiyou-desktop_*_linux_amd64.tar.gz
 
   macos:
     runs-on: macos-latest
@@ -49,11 +55,11 @@ jobs:
         with:
           go-version-file: go.mod
       - run: bash scripts/build.sh macos --version "${{ github.ref_name }}"
-      - run: cd dist/macos && zip -qry Termiyou-macos.zip Termiyou.app
+      - run: cd dist/macos && zip -qry "termiyou-desktop_${GITHUB_REF_NAME//\//-}_macos_universal.zip" Termiyou.app
       - uses: actions/upload-artifact@v7
         with:
           name: desktop-macos-universal
-          path: dist/macos/Termiyou-macos.zip
+          path: dist/macos/termiyou-desktop_*_macos_universal.zip
 
   android:
     runs-on: ubuntu-latest
@@ -69,10 +75,11 @@ jobs:
       - uses: gradle/actions/setup-gradle@v6
         with: { gradle-version: "9.9.4" }
       - run: bash scripts/build.sh android --version "${{ github.ref_name }}"
+      - run: mv dist/android/termiyou-debug.apk "dist/android/termiyou-android_${GITHUB_REF_NAME//\//-}_debug.apk"
       - uses: actions/upload-artifact@v7
         with:
           name: android-debug-apk
-          path: dist/android/*.apk
+          path: dist/android/termiyou-android_*_debug.apk
 
   ios:
     runs-on: macos-latest
@@ -111,4 +118,3 @@ jobs:
           done
           gh release view "$TAG" >/dev/null
           gh release upload "$TAG" apps/* --clobber
-
