@@ -66,7 +66,7 @@ func (s *Server) signupBlocked(count int) (status int, code, msg string, blocked
 	switch {
 	case count > 0 && s.live().SignupClosed:
 		return http.StatusForbidden, "signupclosed", "sign-up is closed on this server", true
-	case count > 0 && s.live().MaxUsers > 0 && count >= s.live().MaxUsers:
+	case count > 0 && s.maxUsers() > 0 && count >= s.maxUsers():
 		return http.StatusForbidden, "maxusers", "this server has reached its maximum number of users", true
 	}
 	return 0, "", "", false

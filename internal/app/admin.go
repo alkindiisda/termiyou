@@ -64,6 +64,9 @@ func (s *Server) handleAdminDisable(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "you cannot disable your own account")
 		return
 	}
+	if !s.revokeForAccount(w, r, me, id) {
+		return
+	}
 	if err := s.index.SetDisabled(id, true); err != nil {
 		adminErr(w, err)
 		return
@@ -99,6 +102,9 @@ func (s *Server) handleAdminDelete(w http.ResponseWriter, r *http.Request) {
 		adminErr(w, store.ErrUserNotFound)
 		return
 	}
+	if !s.revokeForAccount(w, r, me, id) {
+		return
+	}
 	if err := s.index.Delete(id); err != nil {
 		adminErr(w, err)
 		return
@@ -117,4 +123,21 @@ func (s *Server) handleAdminDelete(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, 200, map[string]bool{"ok": true})
+}
+
+// revokeForAccount revokes the folder key of the account id when it is a
+// friend the administrator me invited, so a disabled or deleted friend is cut
+// off at once. It writes the error and returns false when that fails.
+func (s *Server) revokeForAccount(w http.ResponseWriter, r *http.Request, me *account, id string) bool {
+	u, ok := s.index.ByID(id)
+	if !ok {
+		return true
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
+	defer cancel()
+	if _, err := s.revokeFriendKey(ctx, me, u.Email); err != nil {
+		writeError(w, err)
+		return false
+	}
+	return true
 }

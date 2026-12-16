@@ -2,7 +2,8 @@ package store
 
 import (
 	"context"
-	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,15 +12,14 @@ import (
 	"time"
 )
 
-// Friends share the administrator's bucket, each in a folder of their own:
-//
-//	<prefix>people/<friend id>/
-//
-// Each friend gets an IAM user whose only permissions are on that folder, so
-// their access key cannot read, change or list anything else in the bucket.
-// Inside the folder the friend's app keeps a complete Termiyou store (account
-// list, vault, keys), encrypted with the friend's own key on their device:
-// the administrator can delete the folder but cannot read it.
+// Friends use the administrator's bucket exactly like accounts on a server
+// with TERMIYOU_STORAGE=s3: they are listed in <prefix>users.json and keep
+// their data in <prefix>users/<email>/. The only difference is the key: each
+// friend gets an IAM user whose permissions cover that folder only, so their
+// app keeps a one-account list there (account.json, see S3Provider.Account)
+// instead of reading the shared users.json, which holds every email address.
+// Their vault, keys and recordings are encrypted with their own key on their
+// device: the administrator can delete the folder but cannot read it.
 
 // FriendIAMPath is the IAM path of every friend user. The administrator's IAM
 // credentials only need rights on users under this path.
@@ -40,8 +40,9 @@ type FriendAdmin struct {
 	UpdatedAt time.Time `json:"updatedAt"`
 }
 
-// Friend is one person who uses a folder of the administrator's bucket.
+// Friend is one account whose IAM key opens only its own folder of the bucket.
 type Friend struct {
+	// ID is the account id in the shared users.json.
 	ID          string    `json:"id"`
 	Email       string    `json:"email"`
 	Folder      string    `json:"folder"`
@@ -50,10 +51,7 @@ type Friend struct {
 	CreatedAt   time.Time `json:"createdAt"`
 }
 
-var (
-	friendIDRe = regexp.MustCompile(`^[a-z2-7]{16}$`)
-	arnRe      = regexp.MustCompile(`^arn:aws[a-z-]*:iam::[0-9]{12}:policy/[A-Za-z0-9+=,.@_/-]{1,512}$`)
-)
+var arnRe = regexp.MustCompile(`^arn:aws[a-z-]*:iam::[0-9]{12}:policy/[A-Za-z0-9+=,.@_/-]{1,512}$`)
 
 // ErrFriendsNeedAWS is returned when the bucket is not on Amazon S3.
 var ErrFriendsNeedAWS = errors.New("friends need a bucket on Amazon S3 (IAM creates their keys)")
@@ -81,13 +79,21 @@ func (a FriendAdmin) Client() *IAMClient {
 	return &IAMClient{AccessKey: a.AccessKey, SecretKey: a.SecretKey, SessionToken: a.SessionToken}
 }
 
-// FriendFolder is the folder of a friend inside the administrator's prefix.
-func FriendFolder(adminPrefix, id string) string {
+// FriendFolder is the folder of an account, <prefix>users/<email>/, the same
+// place a server keeps it.
+func FriendFolder(adminPrefix, email string) string {
 	pre := strings.TrimLeft(adminPrefix, "/")
 	if pre != "" && !strings.HasSuffix(pre, "/") {
 		pre += "/"
 	}
-	return pre + "people/" + id + "/"
+	return pre + "users/" + NormalizeEmail(email) + "/"
+}
+
+// friendIAMUser names the IAM user of an account. IAM names are limited to 64
+// characters, so it is derived from a hash of the email address.
+func friendIAMUser(email string) string {
+	sum := sha256.Sum256([]byte(NormalizeEmail(email)))
+	return "termiyou-friend-" + hex.EncodeToString(sum[:8])
 }
 
 // FriendPolicy is the IAM policy that limits a key to one folder of a bucket.
@@ -114,20 +120,17 @@ func FriendPolicy(bucket, folder string) string {
 	return string(b)
 }
 
-// newFriendID returns 80 random bits as 16 lower-case base32 characters.
-func newFriendID() string { return strings.ToLower(rand.Text()[:16]) }
-
-// ProvisionFriend creates the IAM user, folder policy and access key for a
-// friend of the bucket in admin. It returns the friend record and the bucket
-// settings the friend's app uses. Anything created is removed again on error.
-func ProvisionFriend(ctx context.Context, c *IAMClient, admin S3Settings, email, boundary string) (Friend, S3Settings, error) {
+// ProvisionFriend creates the IAM user, folder policy and access key for the
+// account id/email of the bucket in admin. It returns the friend record and the
+// bucket settings the friend's app uses. Anything created is removed again on
+// error. The account itself is added to users.json by the caller.
+func ProvisionFriend(ctx context.Context, c *IAMClient, admin S3Settings, id, email, boundary string) (Friend, S3Settings, error) {
 	email = NormalizeEmail(email)
 	if err := ValidateEmail(email); err != nil {
 		return Friend{}, S3Settings{}, err
 	}
-	id := newFriendID()
-	f := Friend{ID: id, Email: email, Folder: FriendFolder(admin.Prefix, id),
-		IAMUser: "termiyou-friend-" + id, CreatedAt: time.Now().UTC()}
+	f := Friend{ID: id, Email: email, Folder: FriendFolder(admin.Prefix, email),
+		IAMUser: friendIAMUser(email), CreatedAt: time.Now().UTC()}
 	fail := func(step string, err error) (Friend, S3Settings, error) {
 		_ = RevokeFriend(context.WithoutCancel(ctx), c, f)
 		return Friend{}, S3Settings{}, fmt.Errorf("%s: %w", step, err)
@@ -144,7 +147,7 @@ func ProvisionFriend(ctx context.Context, c *IAMClient, admin S3Settings, email,
 	}
 	f.AccessKeyID = ak
 	st := S3Settings{Bucket: admin.Bucket, Region: admin.Region, Endpoint: admin.Endpoint, PathStyle: admin.PathStyle,
-		Prefix: f.Folder, AccessKey: ak, SecretKey: sk}
+		Prefix: admin.Prefix, Account: email, AccountID: id, AccessKey: ak, SecretKey: sk}
 	if err := st.Normalize(); err != nil {
 		return fail("friend settings", err)
 	}
@@ -175,39 +178,65 @@ func RevokeFriend(ctx context.Context, c *IAMClient, f Friend) error {
 	return nil
 }
 
-// DeleteFriendData deletes every object in the friend's folder, using the
-// administrator's bucket access.
-func DeleteFriendData(ctx context.Context, p *S3Provider, f Friend) error {
-	if !friendIDRe.MatchString(f.ID) || f.Folder != FriendFolder(p.Prefix, f.ID) {
-		return errors.New("this friend's folder is not inside the synced folder")
-	}
-	keys, err := p.backend("").List(ctx, f.Folder)
-	if err != nil {
-		return err
-	}
-	for _, k := range keys {
-		if !strings.HasPrefix(k, f.Folder) {
-			continue
-		}
-		if err := p.backend(k).Delete(ctx); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// mergeFriends joins two friend lists by id; an entry on this device wins.
+// mergeFriends joins two friend lists by email; an entry on this device wins.
 func mergeFriends(local, remote []Friend) []Friend {
 	out := append([]Friend(nil), local...)
 	seen := map[string]bool{}
 	for _, f := range local {
-		seen[f.ID] = true
+		seen[f.Email] = true
 	}
 	for _, f := range remote {
-		if !seen[f.ID] {
+		if !seen[f.Email] {
 			out = append(out, f)
-			seen[f.ID] = true
+			seen[f.Email] = true
 		}
 	}
 	return out
+}
+
+// ErrAccountInBucket is returned by AddAccounts for an email that already
+// has an account in the target.
+var ErrAccountInBucket = errors.New("an account with this email already exists in the bucket")
+
+// AddAccounts copies the accounts of from into a target that already has
+// accounts, as if they had signed up there: their vault and keys are created
+// (never replaced) and they join the target's account list as users. Nothing
+// is copied when one of the emails is already in the target.
+func AddAccounts(ctx context.Context, from, to Provider) error {
+	src, err := OpenIndex(ctx, from.Index())
+	if err != nil {
+		return err
+	}
+	dst, err := OpenIndex(ctx, to.Index())
+	if err != nil {
+		return err
+	}
+	for _, u := range src.List() {
+		if _, ok := dst.ByEmail(u.Email); ok {
+			return fmt.Errorf("%w: %s", ErrAccountInBucket, u.Email)
+		}
+	}
+	for _, u := range src.List() {
+		for _, pair := range [][2]Backend{{from.Vault(u.Email), to.Vault(u.Email)}, {from.Keys(u.Email), to.Keys(u.Email)}} {
+			data, err := pair[0].Load(ctx)
+			if errors.Is(err, ErrNotFound) {
+				continue
+			}
+			if err != nil {
+				return err
+			}
+			if vb, ok := pair[1].(VersionedBackend); ok {
+				_, err = vb.SaveVersion(ctx, data, "")
+			} else {
+				err = pair[1].Save(ctx, data)
+			}
+			if err != nil {
+				return fmt.Errorf("copy %s: %w", u.Email, err)
+			}
+		}
+		if _, err := dst.CreateWithID(u.ID, u.Email, RoleUser); err != nil {
+			return fmt.Errorf("add %s: %w", u.Email, err)
+		}
+	}
+	return nil
 }

@@ -85,8 +85,10 @@ function renderSyncSection() {
       <button class="btn sm" data-act="sync-device">${ic('plus', 14)}Add a device</button>
       <button class="btn sm" data-act="sync-now">${ic('refresh', 14)}Sync now</button>
       <button class="btn sm danger" data-act="sync-stop">Stop syncing</button></div></div>`;
-  if (!st.endpoint) {
-    out += row('Friends', 'Give friends their own folder in this bucket. Each friend gets a key that only opens their folder, and their data is encrypted with their own key.',
+  if (st.account) {
+    out += row('Your folder', `This device's key opens only your account folder, users/${esc(st.account)}/.`, '');
+  } else if (!st.endpoint) {
+    out += row('Friends', 'Invite people to this bucket as accounts, like on a server. Each friend gets a key that only opens their own folder, and their data is encrypted with their own key.',
       `<button class="btn sm" data-act="sync-friends">${ic('user', 14)}Friends</button>`);
   }
   return wrap(out);
@@ -131,7 +133,7 @@ function syncSetupBody() {
     ${fld('Secret key', inp('secretKey', '', { type: 'password' }))}
     <div class="sync-result" data-res role="status"></div>
     <div class="login-err" data-err style="text-align:left"></div>
-    <div class="hint">Turning sync on uploads this device's data and signs you out once. Log in again with the same key.</div>`;
+    <div class="hint">Turning sync on uploads this device's data and signs you out once. Log in again with the same key. If the bucket already has accounts, yours is added to them, as on a server. A key that only opens your own folder (users/&lt;your email&gt;/) is detected and used.</div>`;
 }
 
 function syncSettingsFrom(root) {
@@ -157,7 +159,9 @@ async function syncSetupDialog() {
           res.textContent = 'Testing...';
           try {
             const t = await api('POST', '/api/sync/test', syncSettingsFrom(root));
-            res.textContent = `Connected to ${t.bucket} (${t.service}, folder ${t.folder}). Reading and writing work.`;
+            res.textContent = t.account
+              ? `Connected to ${t.bucket}. This key opens only your account folder, users/${t.account}/, which this device will use.`
+              : `Connected to ${t.bucket} (${t.service}, folder ${t.folder}). Reading and writing work.`;
             res.className = 'sync-result ok';
           } catch (e) { res.textContent = ''; err.textContent = e.message; }
           return undefined;
@@ -169,9 +173,7 @@ async function syncSetupDialog() {
           const res = $('[data-res]', root), err = $('[data-err]', root);
           res.textContent = ''; err.textContent = '';
           try { done = await api('POST', '/api/sync/enable', syncSettingsFrom(root)); } catch (e) {
-            err.textContent = e.data && e.data.code === 'remote-has-data'
-              ? 'This folder already holds Termiyou data. Pick an empty folder, or close this and use Connect a device with a code from your other device.'
-              : e.message;
+            err.textContent = e.message;
             return undefined;
           }
           return true;
@@ -192,7 +194,11 @@ async function syncSetupDialog() {
       };
     },
   });
-  if (r === true && done) await syncSignedOut('Sync is on', 'This device now syncs with your bucket. You were signed out. Log in again with the same key.');
+  if (r === true && done) {
+    await syncSignedOut('Sync is on', done.joined
+      ? 'This bucket already had accounts. Your account was added to them, as on a server. You were signed out. Log in again with the same key.'
+      : 'This device now syncs with your bucket. You were signed out. Log in again with the same key.');
+  }
 }
 
 /* ---------- stop ---------- */
@@ -365,11 +371,11 @@ async function friendsDialog() {
   const st = S.sync;
   const rows = data.friends.length
     ? data.friends.map((f) => `<div class="srow"><div class="lbl">${esc(f.email)}<small>Folder ${esc(f.folder)} · invited ${esc(new Date(f.createdAt).toLocaleDateString())}</small></div>
-        <div class="ctl"><button class="btn sm danger" data-remove="${esc(f.id)}">Remove</button></div></div>`).join('')
+        <div class="ctl"><button class="btn sm danger" data-remove="${esc(f.email)}">Remove</button></div></div>`).join('')
     : '<p class="muted" style="font-size:13px">No friends yet.</p>';
   const act = await modal({
     title: 'Friends', width: 520,
-    body: `<p class="muted" style="font-size:13px;margin-top:0">Each friend gets their own folder in ${esc(st.bucket)} and a key that only opens that folder. They sign up with their own email and encryption key, so you cannot read their data and they cannot read yours.</p>
+    body: `<p class="muted" style="font-size:13px;margin-top:0">Friends are accounts of ${esc(st.bucket)}, as on a server: they appear in Settings, Users and keep their data in users/&lt;email&gt;/. Each friend's key opens only that folder, and they choose their own encryption key, so you cannot read their data and they cannot read yours.</p>
       <div class="card-s">${rows}</div>
       <p class="hint">IAM key ${esc(data.iam.accessKey)}${data.iam.boundary ? ` · boundary ${esc(data.iam.boundary)}` : ''}</p>`,
     buttons: [
@@ -384,7 +390,7 @@ async function friendsDialog() {
   if (act === 'invite') { await inviteFriendDialog(); return friendsDialog(); }
   if (act === 'iam') { await friendsIAMDialog(data.iam); return friendsDialog(); }
   if (act && act.remove) {
-    const f = data.friends.find((x) => x.id === act.remove);
+    const f = data.friends.find((x) => x.email === act.remove);
     if (f) await removeFriendDialog(f);
     return friendsDialog();
   }
@@ -427,7 +433,7 @@ async function inviteFriendDialog() {
   let res = null;
   const ok = await modal({
     title: 'Invite a friend', width: 440,
-    body: `<p class="muted" style="font-size:13px;margin-top:0">Creates a folder and a key for your friend, and an invite with a one-time password.</p>
+    body: `<p class="muted" style="font-size:13px;margin-top:0">Adds your friend as an account of this bucket (like a sign-up on a server), creates a key that only opens their folder, and an invite with a one-time password. Inviting an account again gives it a new key.</p>
       ${fld('Friend\'s email', inp('email', '', { type: 'email', placeholder: 'friend@example.com' }))}
       <div class="login-err" data-err style="text-align:left"></div>`,
     buttons: [{ label: 'Cancel', value: null }, {
@@ -452,7 +458,7 @@ function showInvite(res) {
     title: `Invite for ${res.friend.email}`, width: 460,
     body: `${svg ? `<div class="qr-box" aria-label="Invite QR code">${svg}</div>` : '<p class="muted">The code is too long for a QR image. Use the link or the file.</p>'}
       <p class="qr-cap">Password: <b class="mono" style="user-select:all">${esc(res.password)}</b></p>
-      <p class="hint" style="margin:0 0 10px">Send the invite and tell the password separately (for example by phone). Your friend installs Termiyou, chooses Connect it, opens the invite and types the password, then signs up with their own encryption key. The password is shown only now. The new key can take a minute to start working.</p>
+      <p class="hint" style="margin:0 0 10px">Send the invite and tell the password separately (for example by phone). Your friend installs Termiyou, chooses Connect it, opens the invite and types the password, then chooses their own encryption key. Their other devices join with Add a device on their side. The password is shown only now. The new key can take a minute to start working.</p>
       <details class="qr-link"><summary>Show the link</summary><textarea readonly rows="4" class="mono" spellcheck="false">${esc(res.code)}</textarea></details>`,
     buttons: [
       { label: 'Copy password', value: () => { copyText(res.password); return undefined; } },
@@ -466,13 +472,12 @@ function showInvite(res) {
 async function removeFriendDialog(f) {
   const r = await modal({
     title: `Remove ${f.email}?`, width: 440,
-    body: `<p>Their key stops working and their AWS user is deleted. Their app can no longer sync.</p>
-      ${checkInp('data', false, 'Also delete their folder and all their data in the bucket')}`,
-    buttons: [{ label: 'Cancel', value: null }, { label: 'Remove', danger: true, value: (root) => ({ data: $('[name=data]', root).checked }) }],
+    body: `<p>Their key stops working, their AWS user is deleted and their account is disabled. Their data stays in the bucket; delete the account in Settings, Users to remove it.</p>`,
+    buttons: [{ label: 'Cancel', value: null }, { label: 'Remove', danger: true, value: true }],
   });
   if (!r) return;
   try {
-    await api('DELETE', `/api/sync/friends/${encodeURIComponent(f.id)}${r.data ? '?data=1' : ''}`);
+    await api('DELETE', `/api/sync/friends/${encodeURIComponent(f.email)}`);
     toast(`${f.email} removed`, 'ok');
   } catch (e) { toastErr(e); }
 }
@@ -485,8 +490,8 @@ async function inviteConfirm(p) {
     title: 'Use your folder?', width: 460,
     body: `<div class="kv"><span>Bucket</span><b>${esc(p.bucket)}</b><span>Service</span><b>${esc(p.service)}</b><span>Your folder</span><b>${esc(p.folder)}</b></div>
       <p class="hint" style="margin:0 0 6px">${fresh
-    ? `Next you sign up${p.email ? ` (suggested: ${esc(p.email)})` : ''} and choose your own encryption key. Only you can read your data.`
-    : 'The accounts on this device are copied to your folder and this device then syncs with it. You will be signed out once.'}</p>
+    ? `This invite is for ${esc(p.email)}. Next you choose your own encryption key (or log in, if you already use this account on another device). Only you can read your data.`
+    : `Your account ${esc(p.email)} on this device is copied to your folder and this device then syncs with it. You will be signed out once.`}</p>
       <div class="login-err" data-err style="text-align:left"></div>`,
     buttons: [{ label: 'Cancel', value: null }, {
       label: 'Continue', primary: true,
@@ -501,6 +506,6 @@ async function inviteConfirm(p) {
   if (ok !== true || !res) return;
   if (res.fresh && res.email) sessionStorage.setItem('termiyou_invite_email', res.email);
   await syncSignedOut('Your folder is ready', res.fresh
-    ? 'Create your account now with your own email and encryption key.'
-    : 'This device now syncs with your folder. Log in again with your key.');
+    ? `Sign up as ${res.email} and choose your own encryption key.`
+    : 'This device now syncs with your folder. Log in with your key.');
 }

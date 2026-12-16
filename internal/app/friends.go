@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"log"
 	"net/http"
 	"strings"
 	"time"
@@ -11,14 +12,18 @@ import (
 	"termiyou/internal/store"
 )
 
-// Friends: the administrator of a synced app can give other people a folder
-// of the same bucket. The app creates an IAM user per friend, limited to that
-// folder, and an invite code (QR, link or file) protected by a one-time
-// password. The friend's app opens the invite, moves onto the folder and the
-// friend signs up there with their own email and key, as on a server. Their
-// data is encrypted with their key, and their access key cannot reach any
-// other folder. The IAM credentials and the friend list are kept only in the
-// administrator's encrypted vault.
+// Friends: an app synced to a bucket behaves like a server on that bucket
+// (shared users.json, data in users/<email>/). The bucket owner can also give
+// people access without sharing the bucket key: inviting a friend adds their
+// account to users.json, as a sign-up on a server would, and creates an IAM
+// user whose key opens only users/<email>/. The invite (QR, link or file,
+// protected by a one-time password) carries the bucket settings with that
+// key, so the friend never types S3 details. Their app then uses the folder
+// as their own account, with their own email and encryption key.
+//
+// The IAM credentials and the friend list are kept only in the bucket owner's
+// encrypted vault. Disabling or deleting a friend in Settings, Users also
+// revokes their key, as does Remove in the Friends list.
 
 // maxFriends caps the friends of one account.
 const maxFriends = 100
@@ -29,7 +34,7 @@ func (s *Server) registerFriendRoutes() {
 	m.HandleFunc("POST /api/sync/friends/iam", s.handleFriendsIAMSet)
 	m.HandleFunc("DELETE /api/sync/friends/iam", s.handleFriendsIAMClear)
 	m.HandleFunc("POST /api/sync/friends", s.handleFriendInvite)
-	m.HandleFunc("DELETE /api/sync/friends/{id}", s.handleFriendRemove)
+	m.HandleFunc("DELETE /api/sync/friends/{email}", s.handleFriendRemove)
 }
 
 // friendView is a friend as shown to the administrator.
@@ -41,8 +46,13 @@ type friendView struct {
 	CreatedAt time.Time `json:"createdAt"`
 }
 
-// friendsAdmin checks that sync is on with a bucket on Amazon S3 and that the
-// caller is the administrator. It returns the bucket settings in use.
+func viewOf(f store.Friend) friendView {
+	return friendView{ID: f.ID, Email: f.Email, Folder: f.Folder, IAMUser: f.IAMUser, CreatedAt: f.CreatedAt}
+}
+
+// friendsAdmin checks that this app syncs with the whole bucket (not a folder
+// limited key) on Amazon S3 and that the caller is the administrator. It
+// returns the bucket settings in use.
 func (s *Server) friendsAdmin(w http.ResponseWriter, r *http.Request) (*account, store.S3Settings, bool) {
 	a, ok := s.syncAdmin(w, r)
 	if !ok {
@@ -51,6 +61,10 @@ func (s *Server) friendsAdmin(w http.ResponseWriter, r *http.Request) (*account,
 	st := s.syncSettings()
 	if st == nil {
 		writeCode(w, http.StatusConflict, "disabled", "turn sync on first")
+		return nil, store.S3Settings{}, false
+	}
+	if st.Account != "" {
+		writeCode(w, http.StatusConflict, "folderkey", "this device's key opens only your own folder; the bucket owner invites friends")
 		return nil, store.S3Settings{}, false
 	}
 	if st.Endpoint != "" && s.cfg.IAMEndpoint == "" {
@@ -79,7 +93,7 @@ func (a *account) friendState() (*store.FriendAdmin, []store.Friend) {
 func friendsJSON(adm *store.FriendAdmin, list []store.Friend) map[string]any {
 	views := make([]friendView, 0, len(list))
 	for _, f := range list {
-		views = append(views, friendView{ID: f.ID, Email: f.Email, Folder: f.Folder, IAMUser: f.IAMUser, CreatedAt: f.CreatedAt})
+		views = append(views, viewOf(f))
 	}
 	iam := map[string]any{"configured": adm != nil}
 	if adm != nil {
@@ -175,8 +189,10 @@ func newInvitePassword() string {
 	return strings.Join(parts, "-")
 }
 
-// handleFriendInvite creates a friend's IAM user and folder and returns the
-// invite code with its password. The password is shown once.
+// handleFriendInvite gives an account a key for its own folder and returns the
+// invite code with its password (shown once). A new email gets an account in
+// users.json, like a sign-up on a server; an existing user account (for
+// example one whose key was revoked) gets a new key and is enabled again.
 func (s *Server) handleFriendInvite(w http.ResponseWriter, r *http.Request) {
 	a, st, ok := s.friendsAdmin(w, r)
 	if !ok {
@@ -205,15 +221,34 @@ func (s *Server) handleFriendInvite(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, f := range list {
 		if f.Email == email {
-			writeCode(w, http.StatusConflict, "exists", "this friend already has a folder; remove them first to send a new invite")
+			writeCode(w, http.StatusConflict, "exists", "this friend already has a key; remove it first to send a new invite")
 			return
+		}
+	}
+	s.refreshIndex()
+	u, existed := s.index.ByEmail(email)
+	if existed && u.Role != store.RoleUser {
+		writeCode(w, http.StatusConflict, "admin", "an administrator account cannot be a friend")
+		return
+	}
+	if !existed {
+		var err error
+		if u, err = s.index.Create(email, store.RoleUser); err != nil {
+			writeError(w, err)
+			return
+		}
+	}
+	undo := func() {
+		if !existed {
+			_ = s.index.Rollback(u.ID)
 		}
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), time.Minute)
 	defer cancel()
 	c := s.iamClient(*adm)
-	f, fst, err := store.ProvisionFriend(ctx, c, st, email, adm.Boundary)
+	f, fst, err := store.ProvisionFriend(ctx, c, st, u.ID, email, adm.Boundary)
 	if err != nil {
+		undo()
 		writeCode(w, http.StatusBadGateway, "iam", err.Error())
 		return
 	}
@@ -225,77 +260,98 @@ func (s *Server) handleFriendInvite(w http.ResponseWriter, r *http.Request) {
 			return nil
 		})
 	}
+	if err == nil && u.Disabled {
+		err = s.index.SetDisabled(u.ID, false)
+	}
 	if err != nil {
-		// Do not leave a key behind that no invite or list refers to.
+		// Do not leave a key or account behind that nothing refers to.
 		_ = store.RevokeFriend(context.WithoutCancel(ctx), c, f)
+		undo()
 		writeError(w, err)
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, 201, map[string]any{
-		"code": code, "password": pass,
-		"friend": friendView{ID: f.ID, Email: f.Email, Folder: f.Folder, IAMUser: f.IAMUser, CreatedAt: f.CreatedAt},
-	})
+	writeJSON(w, 201, map[string]any{"code": code, "password": pass, "friend": viewOf(f)})
 }
 
-// handleFriendRemove revokes a friend's access (keys, policy and IAM user)
-// and, with ?data=1, deletes their folder.
-func (s *Server) handleFriendRemove(w http.ResponseWriter, r *http.Request) {
-	a, st, ok := s.friendsAdmin(w, r)
-	if !ok {
-		return
-	}
-	id := r.PathValue("id")
+// revokeFriendKey removes the IAM key of the friend with this email, if the
+// administrator a invited one, and drops it from the friend list. It reports
+// whether there was one. The account itself is not touched.
+func (s *Server) revokeFriendKey(ctx context.Context, a *account, email string) (bool, error) {
 	adm, list := a.friendState()
 	var f *store.Friend
 	for i := range list {
-		if list[i].ID == id {
+		if list[i].Email == email {
 			f = &list[i]
 		}
 	}
 	if f == nil {
-		writeErr(w, http.StatusNotFound, "friend not found")
-		return
+		return false, nil
 	}
 	if adm == nil {
-		writeCode(w, http.StatusConflict, "noiam", "add IAM credentials first, they are needed to revoke the friend's key")
-		return
+		return true, &httpError{http.StatusConflict, "add IAM credentials in Settings, Sync, Friends first, they are needed to revoke this friend's key"}
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
-	defer cancel()
 	if err := store.RevokeFriend(ctx, s.iamClient(*adm), *f); err != nil {
-		writeCode(w, http.StatusBadGateway, "iam", "could not revoke the friend's key: "+err.Error())
-		return
+		return true, &httpError{http.StatusBadGateway, "could not revoke the friend's key: " + err.Error()}
 	}
-	if r.URL.Query().Get("data") == "1" {
-		if err := store.DeleteFriendData(ctx, st.Provider(), *f); err != nil {
-			writeCode(w, http.StatusBadGateway, "unreachable", "the key is revoked, but the folder could not be deleted: "+err.Error())
-			return
-		}
-	}
-	if err := a.store.Update(func(v *store.Vault) error {
+	return true, a.store.Update(func(v *store.Vault) error {
 		kept := v.Friends[:0]
 		for _, x := range v.Friends {
-			if x.ID != id {
+			if x.Email != email {
 				kept = append(kept, x)
 			}
 		}
 		v.Friends = kept
 		return nil
-	}); err != nil {
+	})
+}
+
+// handleFriendRemove revokes a friend's key and disables their account, like
+// Disable in Settings, Users. Their folder stays; deleting the account in
+// Settings, Users removes it.
+func (s *Server) handleFriendRemove(w http.ResponseWriter, r *http.Request) {
+	a, _, ok := s.friendsAdmin(w, r)
+	if !ok {
+		return
+	}
+	email := store.NormalizeEmail(r.PathValue("email"))
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
+	defer cancel()
+	found, err := s.revokeFriendKey(ctx, a, email)
+	if err != nil {
 		writeError(w, err)
 		return
 	}
-	adm, list = a.friendState()
+	if !found {
+		writeErr(w, http.StatusNotFound, "friend not found")
+		return
+	}
+	if u, ok := s.index.ByEmail(email); ok {
+		if err := s.index.SetDisabled(u.ID, true); err != nil {
+			log.Printf("disable %s after revoking the key: %v", email, err)
+		}
+		s.dropUser(u.ID)
+	}
+	adm, list := a.friendState()
 	writeJSON(w, 200, friendsJSON(adm, list))
 }
 
-// joinInvite moves this device onto a friend's folder from an invite. The
-// folder must be empty: this device's accounts (none on a new install) are
-// copied there, and the friend then signs up or logs in as usual.
-func (s *Server) joinInvite(w http.ResponseWriter, r *http.Request, p store.JoinPayload) {
+// joinInvite moves this device onto a friend's folder from an invite. On a new
+// install the friend then signs up (first time) or logs in (their account
+// already has data). A device with an account can join only with that same
+// email and an empty folder: its account is copied there.
+func (s *Server) joinInvite(w http.ResponseWriter, r *http.Request, fresh bool, p store.JoinPayload) {
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
 	defer cancel()
+	if !fresh {
+		for _, u := range s.index.List() {
+			if u.Email != p.Email {
+				writeCode(w, http.StatusConflict, "otheraccount",
+					"this invite is for "+p.Email+"; open it on a new install or on a device with that account only")
+				return
+			}
+		}
+	}
 	rp := p.S3.Provider()
 	if err := rp.Probe(ctx); err != nil {
 		writeCode(w, http.StatusBadGateway, "unreachable",
@@ -307,24 +363,27 @@ func (s *Server) joinInvite(w http.ResponseWriter, r *http.Request, p store.Join
 		writeCode(w, http.StatusBadGateway, "unreachable", err.Error())
 		return
 	}
-	if has {
+	if has && !fresh {
 		writeCode(w, http.StatusConflict, "remote-has-data",
-			"this invite was already used: on your other device open Settings, Sync, Add a device, and join with that code")
+			"your account already has data in the bucket: open the invite on a new install, or use Connect a device with a code from your other device")
 		return
 	}
-	if err := store.CopyProviderNew(ctx, s.live().AppSync.Local, rp); err != nil {
-		if errors.Is(err, store.ErrConflict) {
-			writeCode(w, http.StatusConflict, "remote-has-data", "this invite was just used by another device")
+	if !has {
+		if err := store.CopyProviderNew(ctx, s.live().AppSync.Local, rp); err != nil {
+			if errors.Is(err, store.ErrConflict) {
+				writeCode(w, http.StatusConflict, "remote-has-data", "this invite was just used by another device")
+				return
+			}
+			writeCode(w, http.StatusBadGateway, "copy", "could not set up your folder: "+err.Error())
 			return
 		}
-		writeCode(w, http.StatusBadGateway, "copy", "could not set up your folder: "+err.Error())
-		return
 	}
 	if err := s.activateSync(p.S3); err != nil {
 		writeError(w, err)
 		return
 	}
 	writeJSON(w, 200, map[string]any{
-		"ok": true, "relogin": true, "invite": true, "email": p.Email, "fresh": s.index.Count() == 0, "sync": s.syncState(),
+		"ok": true, "relogin": true, "invite": true, "email": p.Email,
+		"fresh": s.index.Count() == 0, "sync": s.syncState(),
 	})
 }

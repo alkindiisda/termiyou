@@ -235,18 +235,20 @@ func (s *Server) syncJoinActor(w http.ResponseWriter, r *http.Request) (a *accou
 
 // syncView is the state shown to the user. It never holds a secret.
 type syncView struct {
-	Available bool       `json:"available"`
-	Enabled   bool       `json:"enabled"`
-	Provider  string     `json:"provider,omitempty"` // "local" or "s3"
-	Service   string     `json:"service,omitempty"`
-	Bucket    string     `json:"bucket,omitempty"`
-	Prefix    string     `json:"prefix,omitempty"`
-	Endpoint  string     `json:"endpoint,omitempty"` // host only
-	Region    string     `json:"region,omitempty"`
-	PathStyle bool       `json:"pathStyle,omitempty"`
-	LastSync  *time.Time `json:"lastSync,omitempty"`
-	Error     string     `json:"error,omitempty"`
-	Syncing   bool       `json:"syncing"`
+	Available bool   `json:"available"`
+	Enabled   bool   `json:"enabled"`
+	Provider  string `json:"provider,omitempty"` // "local" or "s3"
+	Service   string `json:"service,omitempty"`
+	Bucket    string `json:"bucket,omitempty"`
+	Prefix    string `json:"prefix,omitempty"`
+	Endpoint  string `json:"endpoint,omitempty"` // host only
+	Region    string `json:"region,omitempty"`
+	PathStyle bool   `json:"pathStyle,omitempty"`
+	// Account is set when this device's key opens only that account's folder.
+	Account  string     `json:"account,omitempty"`
+	LastSync *time.Time `json:"lastSync,omitempty"`
+	Error    string     `json:"error,omitempty"`
+	Syncing  bool       `json:"syncing"`
 }
 
 func (s *Server) syncState() syncView {
@@ -257,6 +259,7 @@ func (s *Server) syncState() syncView {
 	if st := s.sy.settings; st != nil {
 		v.Enabled, v.Provider = true, "s3"
 		v.Service, v.Bucket, v.Prefix, v.Region, v.PathStyle = st.Service(), st.Bucket, st.Prefix, st.Region, st.PathStyle
+		v.Account = st.Account
 		if u, err := url.Parse(st.Endpoint); err == nil {
 			v.Endpoint = u.Host
 		}
@@ -309,11 +312,11 @@ func (s *Server) handleSyncTest(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
-	if err := st.Provider().Probe(ctx); err != nil {
+	if err := s.probeSettings(ctx, &st, accountFrom(r)); err != nil {
 		writeCode(w, http.StatusBadGateway, "unreachable", err.Error())
 		return
 	}
-	writeJSON(w, 200, map[string]any{"ok": true, "service": st.Service(), "bucket": st.Bucket, "folder": st.Prefix})
+	writeJSON(w, 200, map[string]any{"ok": true, "service": st.Service(), "bucket": st.Bucket, "folder": st.Prefix, "account": st.Account})
 }
 
 // handleSyncEnable copies this device's accounts to an empty bucket and moves
@@ -335,19 +338,40 @@ func (s *Server) handleSyncEnable(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
 	defer cancel()
-	rp := st.Provider()
-	if err := rp.Probe(ctx); err != nil {
+	if err := s.probeSettings(ctx, &st, accountFrom(r)); err != nil {
 		writeCode(w, http.StatusBadGateway, "unreachable", err.Error())
 		return
 	}
+	rp := st.Provider()
 	has, err := store.HasData(ctx, rp)
 	if err != nil {
 		writeCode(w, http.StatusBadGateway, "unreachable", err.Error())
 		return
 	}
 	if has {
-		writeCode(w, http.StatusConflict, "remote-has-data",
-			"this bucket and folder already hold Termiyou data: join it with a code from your other device, or pick an empty folder")
+		// The bucket already has accounts: this device joins it like another
+		// server would, and its own accounts are added as new accounts there.
+		// An email that already has an account in the bucket must be joined
+		// with a code from a device that uses it (Connect a device, Merge).
+		if st.Account != "" {
+			writeCode(w, http.StatusConflict, "remote-has-data",
+				"your account already has data in the bucket: use Connect a device with a code from your other device")
+			return
+		}
+		if err := store.AddAccounts(ctx, s.live().AppSync.Local, rp); err != nil {
+			if errors.Is(err, store.ErrAccountInBucket) || errors.Is(err, store.ErrConflict) {
+				writeCode(w, http.StatusConflict, "remote-has-data",
+					"your email already has an account in this bucket: use Connect a device with a code from a device that uses it, to merge both")
+				return
+			}
+			writeCode(w, http.StatusBadGateway, "copy", "could not add this device's account to the bucket: "+err.Error())
+			return
+		}
+		if err := s.activateSync(st); err != nil {
+			writeError(w, err)
+			return
+		}
+		writeJSON(w, 200, map[string]any{"ok": true, "relogin": true, "joined": true, "sync": s.syncState()})
 		return
 	}
 	if err := store.CopyProviderNew(ctx, s.live().AppSync.Local, rp); err != nil {
@@ -544,7 +568,7 @@ func (s *Server) handleSyncJoin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if p.Invite {
-		s.joinInvite(w, r, p)
+		s.joinInvite(w, r, fresh, p)
 		return
 	}
 	if !fresh && store.NormalizeEmail(p.Email) != store.NormalizeEmail(a.email) {
@@ -613,4 +637,22 @@ func (s *Server) handleSyncJoin(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{
 		"ok": true, "relogin": true, "email": u.Email, "backup": string(backup), "fresh": fresh, "sync": s.syncState(),
 	})
+}
+
+// probeSettings checks that st reaches the bucket. A key that only opens the
+// caller's own folder (users/<email>/, as a friend of the bucket owner gets)
+// is detected by trying that folder, and st.Account is then set to the
+// caller's email so the app uses that folder as its account, like a server.
+func (s *Server) probeSettings(ctx context.Context, st *store.S3Settings, a *account) error {
+	err := st.Provider().Probe(ctx)
+	if err == nil || st.Account != "" || a == nil {
+		return err
+	}
+	scoped := *st
+	scoped.Account = a.email
+	if scoped.Provider().Probe(ctx) != nil {
+		return err
+	}
+	*st = scoped
+	return nil
 }

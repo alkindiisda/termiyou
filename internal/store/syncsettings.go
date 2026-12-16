@@ -25,6 +25,13 @@ type S3Settings struct {
 	AccessKey    string `json:"accessKey"`
 	SecretKey    string `json:"secretKey"`
 	SessionToken string `json:"sessionToken,omitempty"`
+	// Account is set when the key only opens one account's folder,
+	// <prefix>users/<email>/ (a friend of the bucket owner). The account list
+	// is then kept in that folder, see S3Provider.Account.
+	Account string `json:"account,omitempty"`
+	// AccountID is the id the bucket owner gave that account, so the account
+	// created on this device matches the owner's account list.
+	AccountID string `json:"accountId,omitempty"`
 }
 
 var (
@@ -73,6 +80,14 @@ func (s *S3Settings) Normalize() error {
 	if s.AccessKey == "" || s.SecretKey == "" {
 		return errors.New("the access key and the secret key are required")
 	}
+	s.Account = NormalizeEmail(s.Account)
+	s.AccountID = strings.TrimSpace(s.AccountID)
+	if s.Account != "" && ValidateEmail(s.Account) != nil {
+		return errors.New("enter a valid email address for the account folder")
+	}
+	if len(s.AccountID) > 64 || strings.ContainsAny(s.AccountID, "/\\\x00\r\n") {
+		return errors.New("invalid account id")
+	}
 	if len(s.AccessKey) > 256 || len(s.SecretKey) > 256 || len(s.SessionToken) > 4096 {
 		return errors.New("a credential is too long")
 	}
@@ -91,7 +106,8 @@ func (s S3Settings) Provider() *S3Provider {
 			SecretKey:    s.SecretKey,
 			SessionToken: s.SessionToken,
 		},
-		Prefix: s.Prefix,
+		Prefix:  s.Prefix,
+		Account: s.Account,
 	}
 }
 
@@ -173,7 +189,12 @@ func (f *SyncFile) Clear() error {
 // Probe checks that the bucket can be read, written with a conditional
 // request and deleted from, using a throw-away object below the prefix.
 func (p *S3Provider) Probe(ctx context.Context) error {
-	b := p.backend(p.prefix() + ".probe-" + NewID())
+	// A key limited to one account can only write in that account's folder.
+	where := p.prefix()
+	if p.Account != "" {
+		where = p.accountFolder()
+	}
+	b := p.backend(where + ".probe-" + NewID())
 	if _, _, _, err := b.LoadVersion(ctx, ""); err != nil && !errors.Is(err, ErrNotFound) {
 		return fmt.Errorf("cannot read from the bucket: %w", err)
 	}

@@ -19,7 +19,11 @@ Create a private bucket (no public access) and an access key that is limited to 
 
 In Termiyou open **Settings, Sync**, pick the provider, fill in bucket, folder (default `termiyou/`), access key and secret, and choose **Test connection**. The test reads, writes (with a conditional request where the service supports it, see section 7) and deletes a throw-away object under the folder, then reports what failed if anything. **Turn on sync** is available after a successful test.
 
-Turn on sync only on the first device. A bucket that already holds accounts is refused, use the join flow below for the other devices.
+Once the app can reach the bucket it works like a Termiyou server on it (TERMIYOU_STORAGE=s3): the same `users.json` account list and `users/<email>/` folders, the same sign-up, login and administrator rules. The only difference is where the settings come from: a server reads them from its environment, an app gets them here or from a code.
+
+- **Empty folder**: this device's accounts are uploaded and the first account is the administrator.
+- **Folder with accounts**: this device joins it like another server, and its account is added as a user. An email that already has an account in the bucket must use **Connect a device** with a code from a device that uses it, to merge both (section 3).
+- **A key for your own folder only** (`users/<your email>/`, see section 9): Test connection detects it, and the device uses that folder as your account.
 
 ## 2. Minimal bucket policy
 
@@ -108,22 +112,29 @@ The Go and web parts are tested. These have not been built or run:
 
 ## 9. Share the bucket with friends
 
-On Amazon S3, the administrator can give friends a folder of the same bucket. It works like accounts on a server: each friend signs up with their own email and encryption key. Each friend also gets an AWS key that only opens their own folder.
+On Amazon S3 the bucket owner can invite people as accounts of the bucket, exactly like accounts on a server: they are listed in `users.json`, appear in **Settings, Users**, and keep their data in `users/<their email>/`. A Termiyou server pointed at the same bucket treats them as normal accounts.
 
-- **Folders.** A friend's folder is `<your folder>people/<random id>/`, for example `termiyou/people/3f9a1c0b7d2e4a65/`. The folder name does not contain the email address.
-- **What a friend's key can do.** Read, write and delete objects in their folder, and list that folder. It cannot list the bucket, open your folder or open another friend's folder.
-- **Encryption.** A friend's vault, keys and recordings are encrypted on their device with their own key, the same as yours. Someone with full access to the bucket, you included, sees only ciphertext. One person's encryption key cannot open anyone else's data. Each folder also has an account list in plain text (`users.json`) with that friend's email address, as on a server.
+The only difference from a server is the key. Instead of the bucket key, each friend gets an AWS key that only opens their own folder, so they never see the bucket key or any S3 settings:
+
+- **What a friend's key can do**: read, write and delete objects in `users/<their email>/`, and list that folder. It cannot list the bucket, read `users.json` (which holds every email address) or open anyone else's folder. Their app therefore keeps a one-account list in their folder (`account.json`).
+- **Encryption**: a friend's vault, keys and recordings are encrypted on their device with their own key, the same as yours. Someone with full access to the bucket, you included, sees only ciphertext; one person's encryption key cannot open anyone else's data. Folder names and `users.json` show email addresses, as on a server.
 
 ### Set it up
 
-1. Turn on sync on your device as in section 1, with a bucket on Amazon S3.
-2. In AWS, create an IAM user for Termiyou to manage friends with. Give it the policy below (replace `123456789012`). Create an access key for it.
+1. Turn on sync on your device as in section 1, with a bucket on Amazon S3 and a key for the whole folder.
+2. In AWS, create an IAM user for Termiyou to manage friends with, with the policy below (replace `123456789012`), and an access key for it.
 3. In Termiyou open **Settings, Sync, Friends** and enter that access key. Termiyou checks it and stores it only in your encrypted vault, never in a file, a log or an API answer.
-4. Choose **Invite a friend** and enter their email. Termiyou creates an IAM user `termiyou-friend-<id>` under the path `/termiyou/`, gives it a policy for their folder only, and creates its access key. It then shows an invite as a QR code, link or file, and a one-time password. Send the invite, and tell the password separately (for example by phone).
-5. Your friend installs Termiyou, chooses **Connect it** on the first screen (or **Settings, Sync, Connect a device**), opens the invite and types the password. Then they sign up with their own email and encryption key. A new AWS key can take a minute to start working. If the invite says the key does not work yet, try again shortly.
+4. Choose **Invite a friend** and enter their email. Termiyou adds the account to `users.json` (like a sign-up), creates an IAM user `termiyou-friend-<hash>` under the path `/termiyou/` with a policy for `users/<their email>/` only and its access key, and shows an invite as a QR code, link or file with a one-time password. Send the invite and tell the password separately (for example by phone).
+5. Your friend installs Termiyou, chooses **Connect it** on the first screen (or **Settings, Sync, Connect a device**), opens the invite and types the password, then chooses their own encryption key. A new AWS key can take a minute to start working; if the invite says the key does not work yet, try again shortly.
 6. Your friend adds their other devices with **Settings, Sync, Add a device** on their own device, as in section 3.
 
-**Remove** in the Friends list deletes the friend's access key, policy and IAM user, so their app can no longer reach the bucket. You can also tick the box to delete their folder.
+Someone who got a folder key another way can also type the bucket and key in **Set up sync**: the app detects that the key opens only `users/<their email>/` and uses it.
+
+### Remove, disable and delete
+
+- **Remove** in the Friends list, or **Disable** in Settings, Users: the friend's access key, policy and IAM user are deleted, so their apps can no longer reach the bucket, and the account is disabled. Their data stays.
+- **Delete** in Settings, Users: as above, and their folder is deleted, as on a server.
+- **Invite** the same email again to give the account a new key (it is enabled again). On a new install they log in with their existing encryption key.
 
 ### IAM policy for the managing key
 
@@ -151,12 +162,10 @@ On Amazon S3, the administrator can give friends a folder of the same bucket. It
 }
 ```
 
-This key can only manage users under `/termiyou/`. It can still give those users any permission, so keep it as safe as your bucket key. To rule that out, create a managed policy named for example `termiyou-friends` that allows only `s3:GetObject`, `s3:PutObject`, `s3:DeleteObject` on `arn:aws:s3:::<bucket>/<folder>people/*` and `s3:ListBucket` on the bucket. Enter its ARN as the **permissions boundary** in Termiyou. Then add this condition to the `ManageFriendUsers` statement, so the managing key cannot create a friend user without it:
+This key can only manage users under `/termiyou/`, but it can give those users any permission, so keep it as safe as your bucket key. To rule that out, create a managed policy (for example `termiyou-friends`) that allows only `s3:GetObject`, `s3:PutObject`, `s3:DeleteObject` on `arn:aws:s3:::<bucket>/<folder>users/*` and `s3:ListBucket` on the bucket, enter its ARN as the **permissions boundary** in Termiyou, and add this condition to the `CreateUser` and `PutUserPolicy` actions (put them in their own statement) so the managing key cannot create a friend user without it:
 
 ```json
 "Condition": { "StringEquals": { "iam:PermissionsBoundary": "arn:aws:iam::123456789012:policy/termiyou-friends" } }
 ```
 
-With the condition, put `iam:DeleteUser`, `iam:DeleteAccessKey`, `iam:DeleteUserPolicy` and `iam:ListAccessKeys` in a second statement without it.
-
-Friends need a bucket on Amazon S3, because the keys are created with AWS IAM. On R2, B2 or MinIO, create a key limited to `<folder>people/<id>/` yourself, and give each friend their own folder with **Set up sync**.
+Friends need a bucket on Amazon S3, because the keys are created with AWS IAM. On R2, B2 or MinIO, create a key limited to `<folder>users/<email>/` yourself and give it to the person: their app detects it in **Set up sync**.
