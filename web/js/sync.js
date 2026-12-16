@@ -85,6 +85,10 @@ function renderSyncSection() {
       <button class="btn sm" data-act="sync-device">${ic('plus', 14)}Add a device</button>
       <button class="btn sm" data-act="sync-now">${ic('refresh', 14)}Sync now</button>
       <button class="btn sm danger" data-act="sync-stop">Stop syncing</button></div></div>`;
+  if (!st.endpoint) {
+    out += row('Friends', 'Give friends their own folder in this bucket. Each friend gets a key that only opens their folder, and their data is encrypted with their own key.',
+      `<button class="btn sm" data-act="sync-friends">${ic('user', 14)}Friends</button>`);
+  }
   return wrap(out);
 }
 
@@ -94,6 +98,7 @@ async function syncAction(act) {
     case 'sync-join': return joinDialog();
     case 'sync-device': return addDeviceDialog();
     case 'sync-stop': return stopSyncDialog();
+    case 'sync-friends': return friendsDialog();
     case 'sync-now':
       try {
         const r = await api('POST', '/api/sync/now', {});
@@ -270,7 +275,7 @@ async function joinDialog() {
     body: `<p class="muted" style="font-size:13px;margin-top:0">On your other device open Settings, then Sync, then Add a device. Scan its code, paste the link or open the saved file here.</p>
       ${fld('Link', '<textarea name="code" rows="3" class="mono" placeholder="termiyou-join:1:..." spellcheck="false" autocomplete="off"></textarea>')}
       <div class="btn-row">${canScanCode() ? `<button type="button" class="btn sm" data-scan>${ic('search', 14)}Scan code</button>` : ''}<button type="button" class="btn sm" data-file>${ic('file', 14)}Open file</button></div>
-      ${fld('Encryption key', inp('key', '', { type: 'password' }), 'The key of the vault you are connecting to.')}
+      ${fld('Encryption key or invite password', inp('key', '', { type: 'password' }), 'The key of the vault you are connecting to, or the password that came with a friend\'s invite.')}
       <div class="login-err" data-err style="text-align:left"></div>`,
     buttons: [{ label: 'Cancel', value: null }, {
       label: 'Continue', primary: true,
@@ -283,7 +288,7 @@ async function joinDialog() {
         if (!key) { err.textContent = 'Enter your key'; return undefined; }
         try {
           const p = await api('POST', '/api/sync/join-preview', { code, key });
-          return { code, key, bucket: p.bucket, service: p.service, folder: p.folder };
+          return { code, key, bucket: p.bucket, service: p.service, folder: p.folder, invite: !!p.invite, email: p.email || '' };
         } catch (e) { err.textContent = e.message; return undefined; }
       },
     }],
@@ -313,6 +318,7 @@ async function joinDialog() {
 }
 
 async function joinConfirm(p) {
+  if (p.invite) return inviteConfirm(p);
   let res = null;
   const fresh = !(S.info && S.info.user);
   const ok = await modal({
@@ -347,4 +353,154 @@ async function joinConfirm(p) {
     localStorage.removeItem('termiyou_bio_declined');
   } catch (e) { /* no biometric store here */ }
   await syncSignedOut('Connected', 'This device now syncs with the vault in the bucket. A backup of this device\'s data was saved to your Downloads folder. You were signed out. Log in with the synced vault\'s key.');
+}
+
+/* ---------- friends (a folder of this bucket for each friend) ---------- */
+/* Server side: internal/app/friends.go. The IAM credentials stay in the
+   administrator's encrypted vault and are never returned. */
+async function friendsDialog() {
+  let data;
+  try { data = await api('GET', '/api/sync/friends'); } catch (e) { toastErr(e); return; }
+  if (!data.iam.configured) { if (await friendsIAMDialog()) return friendsDialog(); return; }
+  const st = S.sync;
+  const rows = data.friends.length
+    ? data.friends.map((f) => `<div class="srow"><div class="lbl">${esc(f.email)}<small>Folder ${esc(f.folder)} · invited ${esc(new Date(f.createdAt).toLocaleDateString())}</small></div>
+        <div class="ctl"><button class="btn sm danger" data-remove="${esc(f.id)}">Remove</button></div></div>`).join('')
+    : '<p class="muted" style="font-size:13px">No friends yet.</p>';
+  const act = await modal({
+    title: 'Friends', width: 520,
+    body: `<p class="muted" style="font-size:13px;margin-top:0">Each friend gets their own folder in ${esc(st.bucket)} and a key that only opens that folder. They sign up with their own email and encryption key, so you cannot read their data and they cannot read yours.</p>
+      <div class="card-s">${rows}</div>
+      <p class="hint">IAM key ${esc(data.iam.accessKey)}${data.iam.boundary ? ` · boundary ${esc(data.iam.boundary)}` : ''}</p>`,
+    buttons: [
+      { label: 'IAM key', value: 'iam' },
+      { label: 'Close', value: null },
+      { label: 'Invite a friend', value: 'invite', primary: true },
+    ],
+    onOpen(root, close) {
+      $$('[data-remove]', root).forEach((b) => { b.onclick = () => close({ remove: b.dataset.remove }); });
+    },
+  });
+  if (act === 'invite') { await inviteFriendDialog(); return friendsDialog(); }
+  if (act === 'iam') { await friendsIAMDialog(data.iam); return friendsDialog(); }
+  if (act && act.remove) {
+    const f = data.friends.find((x) => x.id === act.remove);
+    if (f) await removeFriendDialog(f);
+    return friendsDialog();
+  }
+}
+
+async function friendsIAMDialog(cur) {
+  const r = await modal({
+    title: 'IAM key for friends', width: 500,
+    body: `<p class="muted" style="font-size:13px;margin-top:0">Termiyou uses an AWS IAM key to create a user and a key for each friend, limited to that friend's folder. Use a key that can only manage users under the path <code>/termiyou/</code> (see the Sync guide). It is stored only in your encrypted vault.</p>
+      ${fld('IAM access key', inp('accessKey', ''))}
+      ${fld('IAM secret key', inp('secretKey', '', { type: 'password' }))}
+      ${fld('Permissions boundary (optional)', inp('boundary', cur && cur.boundary || '', { placeholder: 'arn:aws:iam::123456789012:policy/termiyou-friends' }), 'Set on every friend user, so they can never get more than this policy allows.')}
+      <div class="login-err" data-err style="text-align:left"></div>`,
+    buttons: [
+      ...(cur && cur.configured ? [{ label: 'Remove key', danger: true, value: 'clear' }] : []),
+      { label: 'Cancel', value: null },
+      {
+        label: 'Check and save', primary: true,
+        value: async (root) => {
+          const err = $('[data-err]', root);
+          err.textContent = '';
+          const f = readForm(root);
+          try {
+            await api('POST', '/api/sync/friends/iam', { accessKey: f.accessKey.trim(), secretKey: f.secretKey.trim(), boundary: f.boundary.trim() });
+          } catch (e) { err.textContent = e.message; return undefined; }
+          return true;
+        },
+      },
+    ],
+  });
+  if (r === 'clear') {
+    if (!(await confirmDialog('Remove the IAM key?', 'Friends keep their folders and keys. You need an IAM key again to invite or remove friends.', { okLabel: 'Remove key' }))) return false;
+    try { await api('DELETE', '/api/sync/friends/iam'); } catch (e) { toastErr(e); return false; }
+    return true;
+  }
+  return r === true;
+}
+
+async function inviteFriendDialog() {
+  let res = null;
+  const ok = await modal({
+    title: 'Invite a friend', width: 440,
+    body: `<p class="muted" style="font-size:13px;margin-top:0">Creates a folder and a key for your friend, and an invite with a one-time password.</p>
+      ${fld('Friend\'s email', inp('email', '', { type: 'email', placeholder: 'friend@example.com' }))}
+      <div class="login-err" data-err style="text-align:left"></div>`,
+    buttons: [{ label: 'Cancel', value: null }, {
+      label: 'Create invite', primary: true,
+      value: async (root) => {
+        const err = $('[data-err]', root);
+        err.textContent = '';
+        const email = $('[name=email]', root).value.trim();
+        if (!email) { err.textContent = 'Enter your friend\'s email'; return undefined; }
+        try { res = await api('POST', '/api/sync/friends', { email }); } catch (e) { err.textContent = e.message; return undefined; }
+        return true;
+      },
+    }],
+  });
+  if (ok === true && res) await showInvite(res);
+}
+
+function showInvite(res) {
+  let svg = '';
+  try { svg = qrcode.svg(res.code, { ecl: 'L', border: 3 }); } catch (e) { svg = ''; }
+  return modal({
+    title: `Invite for ${res.friend.email}`, width: 460,
+    body: `${svg ? `<div class="qr-box" aria-label="Invite QR code">${svg}</div>` : '<p class="muted">The code is too long for a QR image. Use the link or the file.</p>'}
+      <p class="qr-cap">Password: <b class="mono" style="user-select:all">${esc(res.password)}</b></p>
+      <p class="hint" style="margin:0 0 10px">Send the invite and tell the password separately (for example by phone). Your friend installs Termiyou, chooses Connect it, opens the invite and types the password, then signs up with their own encryption key. The password is shown only now. The new key can take a minute to start working.</p>
+      <details class="qr-link"><summary>Show the link</summary><textarea readonly rows="4" class="mono" spellcheck="false">${esc(res.code)}</textarea></details>`,
+    buttons: [
+      { label: 'Copy password', value: () => { copyText(res.password); return undefined; } },
+      { label: 'Copy link', value: () => { copyText(res.code); return undefined; } },
+      { label: 'Save as file', value: () => { saveBlob(new Blob([res.code + '\n'], { type: 'text/plain' }), 'termiyou-invite.txt'); return undefined; } },
+      { label: 'Done', value: true, primary: true },
+    ],
+  });
+}
+
+async function removeFriendDialog(f) {
+  const r = await modal({
+    title: `Remove ${f.email}?`, width: 440,
+    body: `<p>Their key stops working and their AWS user is deleted. Their app can no longer sync.</p>
+      ${checkInp('data', false, 'Also delete their folder and all their data in the bucket')}`,
+    buttons: [{ label: 'Cancel', value: null }, { label: 'Remove', danger: true, value: (root) => ({ data: $('[name=data]', root).checked }) }],
+  });
+  if (!r) return;
+  try {
+    await api('DELETE', `/api/sync/friends/${encodeURIComponent(f.id)}${r.data ? '?data=1' : ''}`);
+    toast(`${f.email} removed`, 'ok');
+  } catch (e) { toastErr(e); }
+}
+
+/* A friend opens an invite: this device moves onto their own folder. */
+async function inviteConfirm(p) {
+  let res = null;
+  const fresh = !(S.info && S.info.user);
+  const ok = await modal({
+    title: 'Use your folder?', width: 460,
+    body: `<div class="kv"><span>Bucket</span><b>${esc(p.bucket)}</b><span>Service</span><b>${esc(p.service)}</b><span>Your folder</span><b>${esc(p.folder)}</b></div>
+      <p class="hint" style="margin:0 0 6px">${fresh
+    ? `Next you sign up${p.email ? ` (suggested: ${esc(p.email)})` : ''} and choose your own encryption key. Only you can read your data.`
+    : 'The accounts on this device are copied to your folder and this device then syncs with it. You will be signed out once.'}</p>
+      <div class="login-err" data-err style="text-align:left"></div>`,
+    buttons: [{ label: 'Cancel', value: null }, {
+      label: 'Continue', primary: true,
+      value: async (root) => {
+        const err = $('[data-err]', root);
+        err.textContent = '';
+        try { res = await api('POST', '/api/sync/join', { code: p.code, key: p.key, mode: 'remote' }); } catch (e) { err.textContent = e.message; return undefined; }
+        return true;
+      },
+    }],
+  });
+  if (ok !== true || !res) return;
+  if (res.fresh && res.email) sessionStorage.setItem('termiyou_invite_email', res.email);
+  await syncSignedOut('Your folder is ready', res.fresh
+    ? 'Create your account now with your own email and encryption key.'
+    : 'This device now syncs with your folder. Log in again with your key.');
 }

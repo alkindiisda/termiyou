@@ -210,6 +210,10 @@ type Vault struct {
 	Workspace  Workspace      `json:"workspace"`
 	Commands   []CommandEntry `json:"commands"`
 	Shares     []Share        `json:"shares"`
+	// Friends and FriendAdmin are the people who use folders of this account's
+	// bucket and the IAM credentials that manage them (administrator only).
+	Friends     []Friend     `json:"friends,omitempty"`
+	FriendAdmin *FriendAdmin `json:"friendAdmin,omitempty"`
 }
 
 // MaxHistory caps the number of stored history entries.

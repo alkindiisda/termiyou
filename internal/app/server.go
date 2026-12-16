@@ -65,6 +65,8 @@ type Config struct {
 	AppSync *AppSync
 	// Version is the build version shown in Settings ("dev" when unset).
 	Version string
+	// IAMEndpoint overrides the AWS IAM endpoint used to manage friends (tests).
+	IAMEndpoint string
 }
 
 const (
@@ -488,6 +490,7 @@ func (s *Server) routes() {
 	m.HandleFunc("POST /api/sync/join-code", s.handleSyncJoinCode)
 	m.HandleFunc("POST /api/sync/join-preview", s.handleSyncJoinPreview)
 	m.HandleFunc("POST /api/sync/join", s.handleSyncJoin)
+	s.registerFriendRoutes()
 	m.HandleFunc("POST /api/auth/passkey/options", s.handlePasskeyOptions)
 	m.HandleFunc("POST /api/auth/passkey/login", s.handlePasskeyLogin)
 	m.HandleFunc("POST /api/account/passkeys/options", s.handlePasskeyRegOptions)

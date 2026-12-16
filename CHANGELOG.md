@@ -7,8 +7,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- Friends in a synced bucket (Amazon S3): Settings, Sync, Friends creates an IAM user and key for each friend that only opens their own folder, and an invite (QR code, link or file) with a one-time password. The friend signs up there with their own email and key, as on a server. See docs/SYNC.md section 9.
 - Release files of the apps carry the version, like the server archives: `termiyou-desktop_v1.2.3_windows_amd64.exe`, `termiyou-desktop_v1.2.3_linux_amd64.tar.gz`, `termiyou-desktop_v1.2.3_macos_universal.zip`, `termiyou-android_v1.2.3_debug.apk`.
 - The build version is stamped into the apps (Android `versionName` and `versionCode`, iOS app version, macOS bundle) and shown in Settings, About.
+
+### Fixed
+
+- The first sign-up on an empty S3 folder of the apps failed with "parse vault", because the bucket listing was read as a legacy vault.
 
 ## [0.1.0] - 2026-12-15
 

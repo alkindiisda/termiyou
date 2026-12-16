@@ -98,6 +98,13 @@ function showAuth(opts) {
   $('#app').classList.add('hidden');
   $('#login').classList.add('hidden');
   $('#authScreen').classList.remove('hidden');
+  // After opening a friend's invite, suggest the invited address at sign-up.
+  const invited = sessionStorage.getItem('termiyou_invite_email');
+  if (invited && authState.setupRequired) {
+    sessionStorage.removeItem('termiyou_invite_email');
+    const el = $('#signupEmail input[name=email]');
+    if (el && !el.value) el.value = invited;
+  }
   authTab(authState.setupRequired ? 'signup' : authState.tab);
 }
 

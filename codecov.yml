@@ -1,0 +1,10 @@
+# Coverage policy, matching the 90% gate in .github/workflows/ci.yml.
+coverage:
+  status:
+    project:
+      default:
+        target: 90%
+        threshold: 1%
+    patch:
+      default:
+        target: 90%
