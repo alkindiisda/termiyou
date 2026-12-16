@@ -432,6 +432,14 @@ func snippet(b []byte) string {
 
 // sign adds AWS Signature Version 4 headers to req.
 func (b *S3Backend) sign(req *http.Request, body []byte) {
+	signV4(req, body, sigCreds{b.AccessKey, b.SecretKey, b.SessionToken}, b.Region, "s3")
+}
+
+// sigCreds are the credentials a request is signed with.
+type sigCreds struct{ access, secret, token string }
+
+// signV4 adds AWS Signature Version 4 headers to req for the service in region.
+func signV4(req *http.Request, body []byte, cr sigCreds, region, service string) {
 	now := time.Now().UTC()
 	amzDate := now.Format("20060102T150405Z")
 	date := now.Format("20060102")
@@ -440,16 +448,16 @@ func (b *S3Backend) sign(req *http.Request, body []byte) {
 
 	req.Header.Set("x-amz-date", amzDate)
 	req.Header.Set("x-amz-content-sha256", payloadHash)
-	if b.SessionToken != "" {
-		req.Header.Set("x-amz-security-token", b.SessionToken)
+	if cr.token != "" {
+		req.Header.Set("x-amz-security-token", cr.token)
 	}
 	headers := map[string]string{
 		"host":                 req.URL.Host,
 		"x-amz-date":           amzDate,
 		"x-amz-content-sha256": payloadHash,
 	}
-	if b.SessionToken != "" {
-		headers["x-amz-security-token"] = b.SessionToken
+	if cr.token != "" {
+		headers["x-amz-security-token"] = cr.token
 	}
 	if ct := req.Header.Get("Content-Type"); ct != "" {
 		headers["content-type"] = ct
@@ -469,22 +477,26 @@ func (b *S3Backend) sign(req *http.Request, body []byte) {
 		canonHeaders.WriteString(n + ":" + strings.TrimSpace(headers[n]) + "\n")
 	}
 	signed := strings.Join(names, ";")
+	path := req.URL.EscapedPath()
+	if path == "" {
+		path = "/"
+	}
 	canonReq := strings.Join([]string{
-		req.Method, req.URL.EscapedPath(), req.URL.RawQuery,
+		req.Method, path, req.URL.RawQuery,
 		canonHeaders.String(), signed, payloadHash,
 	}, "\n")
-	scope := date + "/" + b.Region + "/s3/aws4_request"
+	scope := date + "/" + region + "/" + service + "/aws4_request"
 	crh := sha256.Sum256([]byte(canonReq))
 	toSign := "AWS4-HMAC-SHA256\n" + amzDate + "\n" + scope + "\n" + hex.EncodeToString(crh[:])
 
-	k := hmacSHA256([]byte("AWS4"+b.SecretKey), date)
-	k = hmacSHA256(k, b.Region)
-	k = hmacSHA256(k, "s3")
+	k := hmacSHA256([]byte("AWS4"+cr.secret), date)
+	k = hmacSHA256(k, region)
+	k = hmacSHA256(k, service)
 	k = hmacSHA256(k, "aws4_request")
 	sig := hex.EncodeToString(hmacSHA256(k, toSign))
 	req.Header.Set("Authorization", fmt.Sprintf(
 		"AWS4-HMAC-SHA256 Credential=%s/%s, SignedHeaders=%s, Signature=%s",
-		b.AccessKey, scope, signed, sig))
+		cr.access, scope, signed, sig))
 }
 
 func hmacSHA256(key []byte, data string) []byte {

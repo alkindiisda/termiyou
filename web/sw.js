@@ -2,7 +2,7 @@
 // /api/, /ws/, /g/ and every non-GET request go straight to the network and
 // are never cached. Shell files are fetched network first and cached for
 // offline use only.
-const VERSION = 'v20';
+const VERSION = 'v21';
 const CACHE = 'termiyou-shell-' + VERSION;
 const SHELL = [
   '/',

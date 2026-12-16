@@ -235,9 +235,15 @@ func TestACovForwardTraffic(t *testing.T) {
 
 	// After StopAll nothing starts any more and every listener is gone.
 	a.fwd.StopAll()
-	if _, err := net.Dial("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(rport))); err == nil {
-		t.Fatal("listeners must be closed by StopAll")
-	}
+	// The remote listener lives on the SSH server, which closes it once it
+	// notices the connection is gone, so wait for that instead of racing it.
+	acovWait(t, "listeners closed by StopAll", func() bool {
+		c, err := net.Dial("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(rport)))
+		if err == nil {
+			c.Close()
+		}
+		return err != nil
+	})
 	f4 := store.Forward{Meta: store.Meta{ID: "f-late"}, Type: "local", HostID: h.ID, BindPort: acovFreePort(t), DestHost: "127.0.0.1", DestPort: echo}
 	if err := a.fwd.Start(f4, p); err == nil || err.Error() != "account closed" {
 		t.Fatalf("start after StopAll: %v", err)
