@@ -5,6 +5,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- Friends in a synced bucket (Amazon S3): Settings, Sync, Friends creates an IAM user and key for each friend that only opens their own folder, and an invite (QR code, link or file) with a one-time password. The friend signs up there with their own email and key, as on a server. See docs/SYNC.md section 9.
+
+### Fixed
+
+- The first sign-up on an empty S3 folder of the apps failed with "parse vault", because the bucket listing was read as a legacy vault.
+
 ## [0.1.0] - 2026-12-15
 
 First release. Early version: the Android and iOS apps are not yet tested on devices.

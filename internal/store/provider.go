@@ -239,11 +239,32 @@ func (p *S3Provider) Keys(id string) Backend {
 	return p.backend(p.prefix() + "users/" + id + "/keys.json")
 }
 
-func (p *S3Provider) Legacy() Backend { return p.backend(p.LegacyKey) }
+// Legacy returns the single-user vault object. Without a LegacyKey (app sync
+// and friends' folders) there is none: an empty key would address the bucket
+// itself, whose listing must not be read as a vault.
+func (p *S3Provider) Legacy() Backend {
+	if strings.TrimSpace(p.LegacyKey) == "" {
+		return noLegacy{}
+	}
+	return p.backend(p.LegacyKey)
+}
+
+// noLegacy is a legacy vault that does not exist.
+type noLegacy struct{}
+
+func (noLegacy) Load(context.Context) ([]byte, error) { return nil, ErrNotFound }
+func (noLegacy) Save(context.Context, []byte) error {
+	return errors.New("no legacy vault on this storage")
+}
+func (noLegacy) Delete(context.Context) error { return nil }
+func (noLegacy) Describe() string             { return "none" }
 
 // RetireLegacy deletes the legacy object. The caller has already saved the
 // copy under users/<email>/.
 func (p *S3Provider) RetireLegacy(ctx context.Context) error {
+	if strings.TrimSpace(p.LegacyKey) == "" {
+		return nil
+	}
 	return p.backend(p.LegacyKey).Delete(ctx)
 }
 

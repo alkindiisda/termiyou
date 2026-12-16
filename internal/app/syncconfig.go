@@ -496,7 +496,11 @@ func (s *Server) handleSyncJoinPreview(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	writeJSON(w, 200, map[string]string{"bucket": p.S3.Bucket, "service": p.S3.Service(), "folder": p.S3.Prefix})
+	res := map[string]any{"bucket": p.S3.Bucket, "service": p.S3.Service(), "folder": p.S3.Prefix}
+	if p.Invite {
+		res["invite"], res["email"] = true, p.Email
+	}
+	writeJSON(w, 200, res)
 }
 
 // handleSyncJoin applies a join code. Mode "merge" adds this device's data to
@@ -537,6 +541,10 @@ func (s *Server) handleSyncJoin(w http.ResponseWriter, r *http.Request) {
 	}
 	p, ok := s.openJoinCode(w, r, req.Code, req.Key)
 	if !ok {
+		return
+	}
+	if p.Invite {
+		s.joinInvite(w, r, p)
 		return
 	}
 	if !fresh && store.NormalizeEmail(p.Email) != store.NormalizeEmail(a.email) {

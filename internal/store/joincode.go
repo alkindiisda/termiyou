@@ -40,6 +40,10 @@ type JoinPayload struct {
 	// Email is the account on the shared storage the other device should open.
 	Email string     `json:"email"`
 	S3    S3Settings `json:"s3"`
+	// Invite marks a code for a friend: S3 points to the friend's own folder
+	// with a key limited to it, and the friend creates their account there.
+	// Email is then the friend's address (suggested at sign-up).
+	Invite bool `json:"invite,omitempty"`
 }
 
 // EncryptJoin builds a join code for p, protected by key.
