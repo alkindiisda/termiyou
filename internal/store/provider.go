@@ -255,7 +255,7 @@ func (p *S3Provider) Keys(id string) Backend {
 }
 
 // Legacy returns the single-user vault object. Without a LegacyKey (app sync
-// and friends' folders) there is none: an empty key would address the bucket
+// and keys limited to one account's folder) there is none: an empty key would address the bucket
 // itself, whose listing must not be read as a vault.
 func (p *S3Provider) Legacy() Backend {
 	if strings.TrimSpace(p.LegacyKey) == "" {

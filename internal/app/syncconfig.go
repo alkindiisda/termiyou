@@ -342,23 +342,30 @@ func (s *Server) handleSyncEnable(w http.ResponseWriter, r *http.Request) {
 		writeCode(w, http.StatusBadGateway, "unreachable", err.Error())
 		return
 	}
+	s.connectBucket(ctx, w, st, nil)
+}
+
+// connectBucket moves this app onto the bucket in st, which works like a
+// Termiyou server on it from then on. An empty folder gets this device's
+// accounts (the first one is the administrator). A folder with accounts is
+// joined like another server would: this device's accounts are added as
+// users, or refused when the email already has an account there. extra is
+// added to the answer.
+func (s *Server) connectBucket(ctx context.Context, w http.ResponseWriter, st store.S3Settings, extra map[string]any) {
 	rp := st.Provider()
 	has, err := store.HasData(ctx, rp)
 	if err != nil {
 		writeCode(w, http.StatusBadGateway, "unreachable", err.Error())
 		return
 	}
+	local := s.live().AppSync.Local
 	if has {
-		// The bucket already has accounts: this device joins it like another
-		// server would, and its own accounts are added as new accounts there.
-		// An email that already has an account in the bucket must be joined
-		// with a code from a device that uses it (Connect a device, Merge).
 		if st.Account != "" {
 			writeCode(w, http.StatusConflict, "remote-has-data",
 				"your account already has data in the bucket: use Connect a device with a code from your other device")
 			return
 		}
-		if err := store.AddAccounts(ctx, s.live().AppSync.Local, rp); err != nil {
+		if err := store.AddAccounts(ctx, local, rp); err != nil {
 			if errors.Is(err, store.ErrAccountInBucket) || errors.Is(err, store.ErrConflict) {
 				writeCode(w, http.StatusConflict, "remote-has-data",
 					"your email already has an account in this bucket: use Connect a device with a code from a device that uses it, to merge both")
@@ -367,14 +374,7 @@ func (s *Server) handleSyncEnable(w http.ResponseWriter, r *http.Request) {
 			writeCode(w, http.StatusBadGateway, "copy", "could not add this device's account to the bucket: "+err.Error())
 			return
 		}
-		if err := s.activateSync(st); err != nil {
-			writeError(w, err)
-			return
-		}
-		writeJSON(w, 200, map[string]any{"ok": true, "relogin": true, "joined": true, "sync": s.syncState()})
-		return
-	}
-	if err := store.CopyProviderNew(ctx, s.live().AppSync.Local, rp); err != nil {
+	} else if err := store.CopyProviderNew(ctx, local, rp); err != nil {
 		if errors.Is(err, store.ErrConflict) {
 			writeCode(w, http.StatusConflict, "remote-has-data",
 				"another device just filled this bucket and folder: join it with a code from that device, or pick an empty folder")
@@ -387,7 +387,11 @@ func (s *Server) handleSyncEnable(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	writeJSON(w, 200, map[string]any{"ok": true, "relogin": true, "sync": s.syncState()})
+	res := map[string]any{"ok": true, "relogin": true, "joined": has, "sync": s.syncState()}
+	for k, v := range extra {
+		res[k] = v
+	}
+	writeJSON(w, 200, res)
 }
 
 // handleSyncNow checks the bucket for changes made by other devices.
@@ -431,14 +435,17 @@ func (s *Server) handleSyncStop(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"ok": true, "relogin": true, "sync": s.syncState()})
 }
 
-// handleSyncJoinCode returns an encrypted code that lets another device join.
-// The account key must be typed again (the apps fill it from the biometric
-// store after a successful biometric check).
+// handleSyncJoinCode returns an encrypted code that lets another device of
+// the signed-in account join. Any account may make one for itself, as its
+// device already holds the bucket settings. The account key must be typed
+// again (the apps fill it from the biometric store after a successful
+// biometric check).
 func (s *Server) handleSyncJoinCode(w http.ResponseWriter, r *http.Request) {
-	a, ok := s.syncAdmin(w, r)
-	if !ok {
+	if s.live().AppSync == nil {
+		writeErr(w, http.StatusNotFound, "sync is not available on this server")
 		return
 	}
+	a := accountFrom(r)
 	var req struct {
 		Key string `json:"key"`
 	}
@@ -451,26 +458,9 @@ func (s *Server) handleSyncJoinCode(w http.ResponseWriter, r *http.Request) {
 		writeCode(w, http.StatusConflict, "disabled", "turn sync on first")
 		return
 	}
-	name := "acct:" + a.email
-	if wait := s.admit(name, clientIP(r), true); wait > 0 {
-		writeThrottled(w, wait)
+	if !s.checkOwnKey(w, r, a, req.Key) {
 		return
 	}
-	keys, err := s.loadKeys(a.email)
-	if err != nil {
-		writeError(w, err)
-		return
-	}
-	if _, err := keys.UnlockWithKey(req.Key); err != nil {
-		if errors.Is(err, store.ErrBadKey) {
-			time.Sleep(s.failDelay)
-			writeCode(w, http.StatusUnauthorized, "badkey", "the key is wrong")
-		} else {
-			writeError(w, err)
-		}
-		return
-	}
-	s.forgive(name, clientIP(r), true)
 	code, err := store.EncryptJoin(store.JoinPayload{Email: a.email, S3: *st}, req.Key)
 	if err != nil {
 		writeError(w, err)
