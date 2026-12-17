@@ -101,7 +101,9 @@ function Build-Android {
   Write-Host "SDK: $AndroidSdk`nNDK: $($ndk.FullName)"
 
   Step "Android: gomobile"
-  $env:PATH = (Join-Path (& go env GOPATH) "bin") + ";" + $env:PATH
+  # Append, not prepend: GOPATH\bin may hold an older go binary, which must
+  # not shadow the Go version this build was started with.
+  $env:PATH = $env:PATH + ";" + (Join-Path (& go env GOPATH) "bin")
   if (-not (Get-Command gomobile -ErrorAction SilentlyContinue)) {
     Run go @("install", "golang.org/x/mobile/cmd/gomobile@latest")
   }

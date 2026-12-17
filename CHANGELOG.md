@@ -10,6 +10,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Invites no longer create AWS IAM users. Settings, Sync, Invite people makes a QR code, link or file with the bucket settings, protected by a one-time password; the invited app joins the bucket and the person signs up with their own email and key, as on a server. Settings, Sync, Friends and the IAM key are removed.
 - Every account of a synced app can show an Add a device code for its own devices, not only the administrator.
 
+### Fixed
+
+- App builds could use an older Go found in GOPATH/bin instead of the Go set up for the build (the Android release job failed with "go.mod requires go >= 1.27.3").
+
 ## [0.2.0] - 2026-12-16
 
 ### Added
