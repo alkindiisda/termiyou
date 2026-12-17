@@ -173,7 +173,9 @@ EOF
 
 gomobile_setup() {
   need go "Install Go (version in go.mod) from https://go.dev/dl/"
-  export PATH="$(go env GOPATH)/bin:$PATH"
+  # Append, not prepend: GOPATH/bin may hold an older go binary, which must
+  # not shadow the Go version this build was started with.
+  export PATH="$PATH:$(go env GOPATH)/bin"
   command -v gomobile >/dev/null 2>&1 || go install golang.org/x/mobile/cmd/gomobile@latest
   go get golang.org/x/mobile/bind
   gomobile init
