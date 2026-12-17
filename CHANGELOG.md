@@ -5,6 +5,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-17
+
 ### Changed
 
 - Invites no longer create AWS IAM users. Settings, Sync, Invite people makes a QR code, link or file with the bucket settings, protected by a one-time password; the invited app joins the bucket and the person signs up with their own email and key, as on a server. Settings, Sync, Friends and the IAM key are removed.
