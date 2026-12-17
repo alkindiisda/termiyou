@@ -75,10 +75,6 @@ func Merge(local, remote *Vault) *Vault {
 	sort.SliceStable(out.History, func(i, j int) bool { return out.History[i].StartedAt.Before(out.History[j].StartedAt) })
 
 	out.Commands = mergeCommands(l.Commands, r.Commands, remap)
-	out.Friends = mergeFriends(l.Friends, r.Friends)
-	if out.FriendAdmin == nil {
-		out.FriendAdmin = r.FriendAdmin
-	}
 	out.Settings = r.Settings
 	if len(r.Workspace.Tabs) > 0 || len(r.Workspace.SFTP) > 0 {
 		out.Workspace = r.Workspace

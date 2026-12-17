@@ -40,9 +40,9 @@ type JoinPayload struct {
 	// Email is the account on the shared storage the other device should open.
 	Email string     `json:"email"`
 	S3    S3Settings `json:"s3"`
-	// Invite marks a code for a friend: S3 points to the friend's own folder
-	// with a key limited to it, and the friend creates their account there.
-	// Email is then the friend's address (suggested at sign-up).
+	// Invite marks a code for another person: it carries the bucket settings
+	// so their app can join the bucket, where they sign up with their own email
+	// and key. Email is then the invited address (suggested at sign-up).
 	Invite bool `json:"invite,omitempty"`
 }
 
@@ -125,7 +125,7 @@ func DecryptJoin(code, key string) (JoinPayload, error) {
 		return JoinPayload{}, ErrBadJoinCode
 	}
 	// A key limited to one account's folder belongs to that account only.
-	if (p.S3.Account != "" && p.S3.Account != p.Email) || (p.Invite && p.S3.Account == "") {
+	if p.S3.Account != "" && p.S3.Account != p.Email {
 		return JoinPayload{}, ErrBadJoinCode
 	}
 	return p, nil

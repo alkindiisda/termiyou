@@ -20,6 +20,11 @@ func (s *Server) capabilities(a *account) map[string]any {
 	if cfg.AppSync != nil && s.index.Count() == 0 {
 		caps["joinFresh"] = true
 	}
+	// On a synced app every account can add its own devices: the device
+	// already holds the bucket settings that the code carries.
+	if a != nil && cfg.AppSync != nil && s.syncSettings() != nil {
+		caps["addDevice"] = true
+	}
 	if a == nil || !a.isAdmin() {
 		return caps
 	}
